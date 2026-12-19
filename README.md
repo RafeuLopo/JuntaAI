@@ -25,6 +25,8 @@ python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python src\juntaai\ingestao\raw.py
 .venv\Scripts\python src\juntaai\ingestao\bronze.py
+.venv\Scripts\python src\juntaai\transformacao\silver.py
+.venv\Scripts\python -m pytest
 ```
 
 Depois, abra os notebooks de `notebooks/`, na ordem, usando o `.venv` como kernel.
