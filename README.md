@@ -24,6 +24,7 @@ Com os CSVs em `Dados/`, no PowerShell:
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python src\juntaai\ingestao\raw.py
+.venv\Scripts\python src\juntaai\ingestao\bronze.py
 ```
 
 Depois, abra `notebooks/01_diagnostico.ipynb` usando o `.venv` como kernel.

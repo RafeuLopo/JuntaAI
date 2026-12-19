@@ -1,9 +1,9 @@
 """Carga da camada raw: copia os CSVs de origem para um banco DuckDB.
 
-Cada arquivo vira uma tabela no schema ``raw``; os arquivos de telemetria são
-reunidos em uma única tabela. Todas as colunas são gravadas como texto, com os
-nomes originais, sem limpeza nem conversão de tipo. A coluna ``_arquivo`` indica
-a origem de cada linha.
+Cada arquivo vira uma tabela no schema ``raw``, com o mesmo nome do arquivo.
+Todas as colunas são gravadas como texto, com os nomes originais, sem limpeza
+nem conversão de tipo. A coluna ``_arquivo`` indica a origem de cada linha e
+``_carregado_em``, o momento da carga.
 
 A carga recria as tabelas, então pode ser executada quantas vezes for preciso.
 
@@ -36,33 +36,31 @@ def em_utf8(arquivo: Path, pasta_temporaria: Path) -> Path:
     return arquivo
 
 
-def carregar(con: duckdb.DuckDBPyConnection, tabela: str, arquivos: list[Path], separador: str) -> int:
-    """Recria ``raw.<tabela>`` com o conteúdo dos arquivos e retorna o total de linhas."""
+def carregar(con: duckdb.DuckDBPyConnection, arquivo: Path) -> int:
+    """Recria ``raw.<nome do arquivo>`` e retorna o total de linhas."""
+    # a telemetria é separada por vírgula; os demais arquivos, por ponto e vírgula
+    separador = "," if arquivo.stem.startswith("telemetria_") else ";"
     with tempfile.TemporaryDirectory() as temporaria:
-        for i, arquivo in enumerate(arquivos):
-            destino = f"CREATE OR REPLACE TABLE raw.{tabela} AS" if i == 0 else f"INSERT INTO raw.{tabela} BY NAME"
-            con.execute(
-                f"""{destino}
-                SELECT *, ? AS _arquivo
-                FROM read_csv(?, delim = ?, quote = '"', escape = '"', header = true,
-                              all_varchar = true, strict_mode = false)""",
-                [arquivo.name, str(em_utf8(arquivo, Path(temporaria))), separador],
-            )
-    return con.execute(f"SELECT count(*) FROM raw.{tabela}").fetchone()[0]
+        con.execute(
+            f"""CREATE OR REPLACE TABLE raw.{arquivo.stem} AS
+            SELECT *, ? AS _arquivo, current_timestamp AS _carregado_em
+            FROM read_csv(?, delim = ?, quote = '"', escape = '"', header = true,
+                          all_varchar = true, strict_mode = false)""",
+            [arquivo.name, str(em_utf8(arquivo, Path(temporaria))), separador],
+        )
+    return con.execute(f"SELECT count(*) FROM raw.{arquivo.stem}").fetchone()[0]
 
 
 def main() -> None:
     BANCO.parent.mkdir(exist_ok=True)
-    telemetria = sorted(ORIGEM.glob("telemetria_*.csv"))
-    demais = sorted(set(ORIGEM.glob("*.csv")) - set(telemetria))
-    if not telemetria or not demais:
+    arquivos = sorted(ORIGEM.glob("*.csv"))
+    if not arquivos:
         raise SystemExit(f"CSVs não encontrados em {ORIGEM}")
 
     with duckdb.connect(str(BANCO)) as con:
         con.execute("CREATE SCHEMA IF NOT EXISTS raw")
-        for arquivo in demais:
-            print(f"{arquivo.stem}: {carregar(con, arquivo.stem, [arquivo], ';')} linhas")
-        print(f"telemetria: {carregar(con, 'telemetria', telemetria, ',')} linhas")
+        for arquivo in arquivos:
+            print(f"{arquivo.stem}: {carregar(con, arquivo)} linhas")
 
 
 if __name__ == "__main__":
