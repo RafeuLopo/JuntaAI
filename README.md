@@ -1,7 +1,7 @@
 # Junta.AI
 
-Análise de retenção de clientes sobre a base fornecida pela TOTVS ao Enterprise Challenge 2025 da FIAP:
-score de risco, LTV, clusterização, comparação estatística dos grupos, API e dashboard.
+Segmentação de clientes para retenção, sobre a base fornecida pela TOTVS ao Enterprise Challenge 2025 da FIAP:
+clusterização, comparação estatística dos grupos, LTV simulado, API e dashboard.
 
 O projeto está sendo reconstruído. A versão original está em [`legacy/`](legacy/), apenas para consulta.
 
@@ -27,4 +27,4 @@ python -m venv .venv
 .venv\Scripts\python src\juntaai\ingestao\bronze.py
 ```
 
-Depois, abra `notebooks/01_diagnostico.ipynb` usando o `.venv` como kernel.
+Depois, abra os notebooks de `notebooks/`, na ordem, usando o `.venv` como kernel.
