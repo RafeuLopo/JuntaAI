@@ -1,6 +1,7 @@
 """Testes do modelo de perfis e do LTV, sem o banco."""
 
 import pandas as pd
+import pytest
 
 from juntaai.analise import ltv
 from juntaai.modelo import perfis
@@ -30,3 +31,13 @@ def test_ltv_cresce_com_a_retencao_e_tem_o_prazo_como_teto():
     fatores = [ltv.fator(r) for r in ltv.CENARIOS.values()]
     assert fatores == sorted(fatores) and fatores[-1] < ltv.MESES
     assert ltv.projetar(10, 1.0) == 360
+
+
+def test_simulacao_soma_os_anos_e_os_perfis():
+    clientes = pd.DataFrame({"perfil": ["a", "a", "b", "b"], "mrr": [10.0, 30.0, 100.0, None]})
+    r = ltv.simular(clientes, 0.8, 30)
+    assert ltv.fator_por_ano(1.0, 30) == [12, 12, 6]
+    assert r["todos"]["total"] == pytest.approx(sum(r["todos"]["anos"]))
+    assert r["todos"]["total"] == pytest.approx(sum(p["total"] for p in r["perfis"].values()))
+    assert r["perfis"]["a"]["mediano"] == pytest.approx(ltv.projetar(20, 0.8, 30))
+    assert (r["perfis"]["b"]["clientes"], r["perfis"]["b"]["sem_mrr"]) == (1, 1)
