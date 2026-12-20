@@ -9,47 +9,73 @@ CSVs → DuckDB (raw → bronze → silver → gold) → perfis (K-Means) → pl
 
 ## Pipeline de dados
 
-Tudo roda em um único banco DuckDB (`data/juntaai.duckdb`), com um schema por camada. Cada etapa lê só a anterior e pode
-ser reexecutada.
+Um único banco DuckDB (`data/juntaai.duckdb`), com um schema por camada. Cada etapa lê só a anterior e pode ser
+reexecutada.
 
-| Camada | Código | O que faz | Resultado |
-|---|---|---|---|
-| raw | `ingestao/raw.py` | Copia cada CSV de `Dados/` para uma tabela, com o mesmo nome. Converte de Windows-1252 para UTF-8 quando preciso, grava todas as colunas como texto e acrescenta `_arquivo` e `_carregado_em` | 25 tabelas; a telemetria vem em 11 partes |
-| bronze | `ingestao/bronze.py` | Uma view por fonte, sem copiar dados. As partes de uma mesma fonte (`telemetria_1` a `_11`) são reunidas com `UNION ALL BY NAME` | 13 views |
-| silver | `transformacao/silver.py` | Uma tabela limpa e tipada por fonte | 13 tabelas |
-| gold | `transformacao/gold.py` | Monta a tabela por cliente, ajusta o modelo de perfis e grava o resultado | `perfil_contratacao`, `modelo_escala`, `modelo_centros` |
+| Camada | Código | Resultado |
+|---|---|---|
+| raw | `ingestao/raw.py` | 25 tabelas, uma por CSV de `Dados/`; a telemetria vem em 11 partes |
+| bronze | `ingestao/bronze.py` | 13 views, uma por fonte |
+| silver | `transformacao/silver.py` | 13 tabelas limpas e tipadas |
+| gold | `transformacao/gold.py` | `perfil_contratacao`, `modelo_escala` e `modelo_centros` |
 
-**Silver.** Nomes em `snake_case`; código do cliente sempre em `cliente_id`, em maiúsculas e sem o sufixo de loja `00`;
-texto vazio, `NULL` e `None` viram nulo. As conversões de tipo são estritas: um valor fora do formato interrompe a
-carga.
-Valores suspeitos são mantidos e marcados em colunas próprias (por exemplo `valor_invalido`); linhas idênticas são
-removidas, exceto na telemetria, que não tem identificador nem horário para distinguir repetição de erro. Não há
-agregação nem filtro de clientes. Tabelas: `contratos` (`vigente` marca ATIVO, FATURAR, SUSPENSO e PENDENTE),
-`contratacoes`, `clientes_desde`, `mrr`, `propostas`, `tickets`, `telemetria` e seis `nps_*` (aquisição, implantação,
-onboarding, produto, suporte e relacional).
+### raw e bronze
 
-**Tabela por cliente** (`analise/clientes.py`). Calculada da silver a cada execução, sem ser gravada. O universo são os
-10.378 clientes com contrato vigente e ao menos um contrato não gratuito de valor positivo, fora do segmento `TOTVS`.
-Janelas de tempo terminam na data de corte, 26/03/2025. Contagens são zero quando o cliente não aparece na fonte;
-médias, proporções e recências são nulas quando não há o que medir. Tickets `deleted` são ignorados e cada `ticket_id`
-conta uma vez; as filas `CST - ...` são atendimento administrativo, as demais, de produto.
+- **raw:** cópia fiel dos CSVs. Converte de Windows-1252 para UTF-8 quando preciso, grava todas as colunas como texto
+  e acrescenta `_arquivo` e `_carregado_em`.
+- **bronze:** views sem cópia de dados. As partes de uma mesma fonte (`telemetria_1` a `_11`) são unidas com
+  `UNION ALL BY NAME`.
 
-**Gold.** O modelo (`modelo/perfis.py`) é um K-Means de 6 grupos sobre número de linhas de receita, tempo de casa e
-participação de cada tipo de contrato nos contratos vigentes. As variáveis assimétricas passam por `log1p`, são cortadas
-no percentil 99 e escaladas por mediana e intervalo interquartil. A escala e os centros ficam na gold, e por isso
-clientes novos e contratações simuladas são classificados sem reajustar o modelo. Os nomes dos perfis vêm das médias de
-cada grupo, não da numeração do algoritmo.
+### silver
 
-**Consumo.** Na subida, a API lê a gold, a tabela por cliente e, da silver, contratos e tickets, e passa a responder a
-partir da memória. O gerador do Power BI grava CSVs em `data/powerbi/csv/` com os mesmos dados e o projeto lê esses
-arquivos. O Groq só é chamado para redigir textos e recebe a ficha do cliente ou do perfil.
+- **Nomes:** `snake_case`; o código do cliente é sempre `cliente_id`, em maiúsculas e sem o sufixo de loja `00`.
+- **Nulos:** texto vazio, `NULL` e `None` viram nulo.
+- **Tipos:** conversão estrita; um valor fora do formato interrompe a carga.
+- **Valores suspeitos:** mantidos e marcados em colunas próprias, como `valor_invalido`.
+- **Duplicatas:** linhas idênticas são removidas, exceto na telemetria, que não tem identificador nem horário para
+  distinguir repetição de erro.
+- **Sem agregação nem filtro de clientes.**
+- **Tabelas:** `contratos`, `contratacoes`, `clientes_desde`, `mrr`, `propostas`, `tickets`, `telemetria` e seis
+  `nps_*` (aquisição, implantação, onboarding, produto, suporte e relacional). Em `contratos`, `vigente` marca os
+  status ATIVO, FATURAR, SUSPENSO e PENDENTE.
+
+### Tabela por cliente
+
+`analise/clientes.py`. Calculada da silver a cada execução, sem ser gravada.
+
+- **Universo:** 10.378 clientes com contrato vigente e ao menos um contrato não gratuito de valor positivo, fora do
+  segmento `TOTVS`.
+- **Janelas de tempo:** terminam na data de corte, 26/03/2025.
+- **Ausência de dado:** contagens são zero quando o cliente não aparece na fonte; médias, proporções e recências são
+  nulas quando não há o que medir.
+- **Tickets:** os `deleted` são ignorados e cada `ticket_id` conta uma vez. As filas `CST - ...` são atendimento
+  administrativo; as demais, de produto.
+
+### gold
+
+`modelo/perfis.py`: K-Means de 6 grupos.
+
+- **Variáveis:** número de linhas de receita, tempo de casa e participação de cada tipo de contrato nos contratos
+  vigentes.
+- **Preparo:** `log1p` nas variáveis assimétricas, corte no percentil 99 e escala por mediana e intervalo interquartil.
+- **Classificação sem reajuste:** a escala e os centros ficam na gold, então clientes novos e contratações simuladas
+  são medidos na mesma escala.
+- **Nomes dos perfis:** vêm das médias de cada grupo, não da numeração do algoritmo.
+
+### Consumo
+
+- **API:** na subida, lê a gold, a tabela por cliente e, da silver, contratos e tickets; depois responde da memória.
+- **Power BI:** o gerador grava CSVs em `data/powerbi/csv/` com os mesmos dados, e o projeto lê esses arquivos.
+- **Groq:** só redige textos, e recebe a ficha do cliente ou do perfil.
 
 ## Perfis de clientes
 
-Seis perfis do que cada cliente tem contratado (número de linhas de receita, tempo de casa e participação de SaaS,
-licença e manutenção, cloud, serviços e software complementar), sobre os 10.378 clientes com contrato vigente e ao menos
-um contrato não gratuito de valor positivo, fora do segmento `TOTVS`, com data de corte em 26/03/2025. O modelo ajustado
-fica na camada gold e classifica clientes novos ou contratações simuladas sem reajuste.
+Seis perfis do que cada cliente tem contratado, sobre os 10.378 clientes do universo acima.
+
+- **Variáveis:** número de linhas de receita, tempo de casa e participação de SaaS, licença e manutenção, cloud,
+  serviços e software complementar.
+- **Uso:** o modelo fica na gold e classifica clientes novos ou contratações simuladas sem reajuste.
+- **Natureza:** segmentação construída sobre a contratação, não grupos naturais nos dados.
 
 | Perfil | Clientes | MRR |
 |---|---|---|
@@ -59,8 +85,6 @@ fica na camada gold e classifica clientes novos ou contratações simuladas sem 
 | Recente com várias linhas | 9% | 14% |
 | Software com serviços | 9% | 18% |
 | Concentrado em serviços | 4% | 9% |
-
-É uma segmentação construída sobre a contratação, não grupos naturais nos dados.
 
 ## Resultados
 
@@ -99,14 +123,16 @@ simulada, simulador de LTV e um assistente de perguntas. A API é documentada em
 </tr>
 </table>
 
-- **LTV simulado:** receita recorrente projetada com retenção anual e prazo à escolha, igual para todos os clientes, sem
-  margem nem desconto. Clientes sem MRR ficam fora.
-- **Textos gerados:** o código seleciona e ordena os fatos que mais fogem do perfil e as ações sugeridas; o modelo de
-  linguagem (Groq) só redige a manchete e a leitura. A resposta é recusada se citar número que não está na ficha, número
-  por extenso ou termo interpretativo. Sem a chave, o texto é montado por regras.
-- **Assistente:** o modelo escolhe uma entre seis consultas à base e o código a executa; a resposta traz a tabela e uma
+- **LTV simulado:** receita recorrente projetada com retenção anual e prazo à escolha, igual para todos os clientes;
+  sem margem nem desconto, e sem os clientes sem MRR.
+- **Textos gerados:**
+  - o código escolhe e ordena os fatos que mais fogem do perfil, com as ações sugeridas;
+  - o Groq só redige a manchete e a leitura;
+  - a resposta é recusada se citar número fora da ficha, número por extenso ou termo interpretativo;
+  - sem a chave, o texto é montado por regras.
+- **Assistente:** o modelo escolhe uma entre seis consultas à base, o código a executa, e a resposta traz a tabela e uma
   frase validada contra os resultados.
-- **Cache:** textos e respostas do assistente ficam em memória por 24 horas, por pergunta normalizada e por consulta.
+- **Cache:** textos e respostas do assistente ficam 24 horas em memória, por pergunta normalizada e por consulta.
 
 ## Relatório Power BI
 
