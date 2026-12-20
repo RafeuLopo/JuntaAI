@@ -1,7 +1,7 @@
 """Resumos em texto de clientes e perfis, montados por regras a partir dos números."""
 
 
-def _comparar(valor, referencia) -> str:
+def comparar(valor, referencia) -> str:
     if valor > referencia * 1.2:
         return "acima"
     return "abaixo" if valor < referencia * 0.8 else "próximo"
@@ -17,7 +17,7 @@ def do_cliente(cliente: dict, perfil: dict) -> str:
     if cliente["mrr"] is None:
         frases.append("Não há MRR informado.")
     else:
-        frases.append(f"Receita recorrente {_comparar(cliente['mrr'], perfil['mrr_mediano'])} da mediana do perfil.")
+        frases.append(f"Receita recorrente {comparar(cliente['mrr'], perfil['mrr_mediano'])} da mediana do perfil.")
     frases.append(f"Abriu {_numero(cliente['tickets_12m'])} tickets em 12 meses.")
     if cliente["rel_nota_media"] is None:
         frases.append("Não respondeu a pesquisa relacional.")

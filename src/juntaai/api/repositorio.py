@@ -12,9 +12,13 @@ from juntaai.transformacao import gold
 
 CAMPOS_FICHA = ["perfil", "segmento", "uf", "mrr", "ltv", "linhas_vigentes", "contratos_vigentes",
                 "tempo_casa_anos", "tickets_12m", "tickets_por_contrato", "sup_respostas", "sup_nota_media",
-                "rel_respostas", "rel_nota_media"]
+                "rel_respostas", "rel_nota_media", "tickets_6m", "tickets_6m_anteriores",
+                "pct_contratos_suspensos_pendentes", "contratos_assinados_12m", "meses_desde_ultima_assinatura",
+                "propostas_12m"]
 CAMPOS_LISTA = ["perfil", "segmento", "uf", "mrr", "linhas_vigentes", "tickets_12m", "rel_nota_media"]
 TICKETS_NA_FICHA = 8
+# parte mínima dos clientes de um perfil para uma linha de receita ser considerada comum nele
+PARTE_DE_LINHA_COMUM = 0.2
 
 
 def limpar(objeto):
@@ -54,6 +58,11 @@ class Repositorio:
         self.linhas = limpar((servico / contratos.groupby("linha").qtd.sum()).sort_index().to_dict())
         self._contratos = {k: v.drop(columns="cliente_id") for k, v in contratos.groupby("cliente_id")}
         self._tickets = {k: v.drop(columns="cliente_id") for k, v in tickets.groupby("cliente_id")}
+        pares = contratos[["cliente_id", "linha"]].drop_duplicates().join(self.clientes.perfil, on="cliente_id",
+                                                                        how="inner")
+        partes = pares.groupby(["perfil", "linha"]).size() / self.clientes.perfil.value_counts()
+        # perfil -> linha de receita -> parte dos clientes do perfil que a contratam
+        self._linhas_do_perfil = {p: s.droplevel(0).sort_values(ascending=False) for p, s in partes.groupby(level=0)}
 
     def fluxo(self, perfil="", tipo="", prioridade="") -> pd.DataFrame:
         df = self.tickets
@@ -61,6 +70,18 @@ class Repositorio:
             if valor:
                 df = df[df[campo] == valor]
         return df
+
+    def tipos_de_ticket(self, codigo: str) -> dict:
+        """Tickets do cliente nos 12 meses, por tipo."""
+        return self.tickets[self.tickets.cliente_id == codigo].tipo.value_counts().to_dict()
+
+    def linhas_ausentes(self, ficha: dict, limite: int = 3) -> dict:
+        """Linhas comuns no perfil do cliente que ele não tem, com a porcentagem do perfil que as contrata."""
+        tem = {c["linha"] for c in ficha["contratos"]}
+        comuns = self._linhas_do_perfil[ficha["perfil"]]
+        ausentes = [(linha, 100 * float(parte)) for linha, parte in comuns.items()
+                    if linha not in tem and linha != "SEM LINHA" and parte >= PARTE_DE_LINHA_COMUM]
+        return dict(ausentes[:limite])
 
     def opcoes(self) -> dict:
         perfis = {nome: {**p, "resumo": resumo.do_perfil(nome, p, self.agregados["todos"])}

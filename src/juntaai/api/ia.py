@@ -1,0 +1,175 @@
+"""Leitura de clientes e perfis redigida por um modelo de linguagem na API do Groq.
+
+O modelo recebe uma ficha em texto com os valores já calculados e formatados, e os destaques escolhidos por
+``juntaai.api.destaques``. Ele devolve só uma manchete e a leitura, em 2 ou 3 frases; as ações sugeridas vêm dos
+destaques, por regra. A resposta é recusada quando:
+
+- cita um número que não está na ficha, em algarismos ou por extenso;
+- usa um termo de ``TERMOS_BARRADOS`` (assuntos que a análise não cobre) ou de ``TERMOS_INTERPRETATIVOS``
+  (conclusões que a ficha não traz).
+
+Depois de ``TENTATIVAS`` recusas, ou sem resposta do serviço, ``redigir`` devolve ``None`` e quem chama usa o resumo
+por regra. A verificação não alcança conclusões erradas que não usem esses termos nem números.
+
+Os dados da ficha são enviados à API do Groq. A chave fica na variável de ambiente ``GROQ_API_KEY`` e o modelo em
+``JUNTAAI_MODELO``.
+"""
+
+import json
+import os
+import re
+import time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from juntaai.api.destaques import formatar
+
+CHAVE = os.environ.get("GROQ_API_KEY")
+MODELO = os.environ.get("JUNTAAI_MODELO", "openai/gpt-oss-120b")
+ENDERECO = "https://api.groq.com/openai/v1/chat/completions"
+TENTATIVAS = 3
+ESPERA_SEGUNDOS = 60
+# o serviço limita os pedidos por minuto; esperas de até este tamanho valem a pena antes de desistir
+ESPERA_MAXIMA_DO_LIMITE = 15
+TERMOS_BARRADOS = ["churn", "cancel", "evasão", "risco de saída", "satisf", "insatisf"]
+TERMOS_INTERPRETATIVOS = ["indic", "demonstr", "sugere", "sugerindo", "revela", "reflet", "mostrando", "engajamento",
+                          "fidelidade", "potencial", "ampliando", "consolidad"]
+NUMEROS_POR_EXTENSO = re.compile(r"\b(dois|duas|três|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|vinte|trinta|"
+                                 r"cem|mil|milhão|milhões|metade|dobro|triplo)\b")
+
+INSTRUCOES = """Você escreve em português do Brasil para a equipe comercial e de atendimento de uma empresa de software.
+A ficha traz dados básicos e uma lista de destaques, do mais importante ao menos importante.
+Um perfil é um grupo de clientes, não uma empresa. Na ficha de um cliente, escreva sobre esse cliente; "do perfil"
+significa os outros clientes do mesmo perfil, e só serve de comparação.
+
+Responda só com um JSON no formato {"manchete": "...", "leitura": "..."}:
+- "manchete": até 12 palavras com o traço mais marcante do caso, sem ponto final;
+- "leitura": 2 ou 3 frases curtas que desenvolvem os 2 ou 3 primeiros destaques, nessa ordem. Não liste o resto da
+  ficha.
+
+Regras:
+- Use somente os fatos da ficha. Não acrescente causas, intenções nem conclusões.
+- Descreva o que acontece; não interprete. Evite verbos como indicar, mostrar, demonstrar, sugerir e refletir, e
+  adjetivos de valor como significativo ou consolidado.
+- Escreva todos os números em algarismos, exatamente como estão na ficha. Não calcule outros nem use "dobro",
+  "metade" ou números por extenso.
+- Quando o destaque for dado ausente (como MRR não informado), diga que o dado falta.
+- Não recomende ações. Não fale em cancelamento, risco de saída nem satisfação.
+
+Exemplo.
+Ficha:
+Perfil: Exemplo de perfil
+Linhas de receita contratadas (2): LINHA A, LINHA B
+Anos de casa: 7,5
+MRR: 900; mediana do perfil: 300
+Tickets em 12 meses: 30
+
+Destaques, do mais importante ao menos:
+- MRR de 900, 3,0 vezes a mediana do perfil (300)
+- Não tem LINHA C, que 60% do perfil contrata
+- 30 tickets em 12 meses, 10,0 por contrato, 2,5 vezes a mediana de quem abre ticket no perfil (4,0)
+Resposta:
+{"manchete": "MRR 3,0 vezes a mediana do perfil", "leitura": "O MRR de 900 é 3,0 vezes a mediana do perfil, que é 300. O cliente não tem a LINHA C, que 60% do perfil contrata. Abriu 30 tickets em 12 meses, 10,0 por contrato, contra a mediana de 4,0 de quem abre ticket no perfil."}"""
+
+# sequências de algarismos com separadores decimais ou de milhar
+NUMERO = re.compile(r"\d+(?:[.,]\d+|[ \u00a0]\d{3}(?!\d))*")
+
+
+def numeros(texto: str) -> set[str]:
+    """Números do texto sem separador de milhar e sem casas decimais nulas."""
+    sem_milhar = (re.sub(r"[ \u00a0.](?=\d{3}(?!\d))", "", n) for n in NUMERO.findall(texto))
+    return {re.sub(r",0+$", "", n) for n in sem_milhar}
+
+
+def _destaques(destaques: list[dict]) -> str:
+    if not destaques:
+        return "Destaques: nenhum fato foge do usual no perfil"
+    return "Destaques, do mais importante ao menos:\n" + "\n".join(f"- {d['fato']}" for d in destaques)
+
+
+def ficha_do_cliente(cliente: dict, perfil: dict, destaques: list[dict]) -> str:
+    contratadas = sorted({c["linha"] for c in cliente["contratos"]})
+    fatos = [
+        f"Perfil: {cliente['perfil']}",
+        f"Linhas de receita contratadas ({len(contratadas)}): {', '.join(contratadas)}",
+        f"Anos de casa: {formatar(cliente['tempo_casa_anos'], 1)}",
+    ]
+    if cliente["mrr"] is not None:
+        fatos.append(f"MRR: {formatar(cliente['mrr'])}; mediana do perfil: {formatar(perfil['mrr_mediano'])}")
+        fatos.append(f"Receita projetada em 36 meses, simulação: {formatar(cliente['ltv'])}")
+    fatos.append(f"Tickets em 12 meses: {formatar(cliente['tickets_12m'])}")
+    return "\n".join([*fatos, "", _destaques(destaques)])
+
+
+def ficha_do_perfil(nome: str, perfil: dict, destaques: list[dict]) -> str:
+    composicao = "; ".join(f"{n}: {formatar(v)}%" for n, v in sorted(perfil["composicao"].items(), key=lambda i: -i[1]))
+    return "\n".join([
+        f"Perfil: {nome}",
+        f"Parte dos clientes: {formatar(perfil['pct_clientes'])}%",
+        f"Parte da receita recorrente: {formatar(perfil['pct_mrr'])}%",
+        f"MRR mediano: {formatar(perfil['mrr_mediano'])}",
+        f"Linhas de receita por cliente, em média: {formatar(perfil['linhas'], 1)}",
+        f"Anos de casa, em média: {formatar(perfil['anos'], 1)}",
+        f"Composição média dos contratos: {composicao}",
+        "", _destaques(destaques)])
+
+
+def recusa(resposta: dict, ficha: str) -> str | None:
+    """Motivo para recusar a resposta, ou ``None`` se ela passa."""
+    texto = f"{resposta['manchete']} {resposta['leitura']}".lower()
+    da_ficha = ficha.lower()
+    estranhos = numeros(texto) - numeros(ficha)
+    if estranhos:
+        return f"números fora da ficha: {', '.join(sorted(estranhos))}"
+    por_extenso = set(NUMEROS_POR_EXTENSO.findall(texto)) - set(NUMEROS_POR_EXTENSO.findall(da_ficha))
+    if por_extenso:
+        return f"números escritos por extenso ({', '.join(sorted(por_extenso))}); use os algarismos da ficha"
+    barrados = [t for t in TERMOS_BARRADOS if t in texto]
+    if barrados:
+        return f"termos não permitidos: {', '.join(barrados)}"
+    interpretativos = [t for t in TERMOS_INTERPRETATIVOS if t in texto and t not in da_ficha]
+    if interpretativos:
+        return f"interpretação que a ficha não traz ({', '.join(interpretativos)}); descreva apenas os fatos"
+    return None
+
+
+def groq(mensagens: list[dict]) -> str:
+    """Texto da resposta do modelo. Levanta ``OSError`` sem chave ou se o serviço falhar."""
+    if not CHAVE:
+        raise OSError("GROQ_API_KEY não definida")
+    corpo = {"model": MODELO, "messages": mensagens, "temperature": 0.2, "response_format": {"type": "json_object"}}
+    # o User-Agent padrão do urllib é recusado pela proteção contra robôs do serviço
+    pedido = Request(ENDERECO, json.dumps(corpo).encode(),
+                     {"Content-Type": "application/json", "Authorization": f"Bearer {CHAVE}", "User-Agent": "juntaai"})
+    for tentativa in range(2):
+        try:
+            with urlopen(pedido, timeout=ESPERA_SEGUNDOS) as resposta:
+                return json.load(resposta)["choices"][0]["message"]["content"]
+        except HTTPError as erro:
+            espera = float(erro.headers.get("retry-after") or ESPERA_MAXIMA_DO_LIMITE + 1)
+            if erro.code != 429 or tentativa or espera > ESPERA_MAXIMA_DO_LIMITE:
+                raise
+            time.sleep(espera + 0.5)
+
+
+def redigir(ficha: str, gerar=groq) -> dict | None:
+    """``{"manchete", "texto", "origem"}`` aprovado na verificação, ou ``None``.
+
+    ``gerar`` recebe as mensagens e devolve o texto da resposta.
+    """
+    mensagens = [{"role": "system", "content": INSTRUCOES}, {"role": "user", "content": ficha}]
+    for _ in range(TENTATIVAS):
+        try:
+            conteudo = gerar(mensagens)
+        except OSError:
+            return None
+        try:
+            resposta = json.loads(conteudo)
+            motivo = recusa(resposta, ficha)
+        except (ValueError, KeyError, TypeError):
+            motivo = "resposta fora do formato pedido"
+        if motivo is None:
+            return {"manchete": resposta["manchete"], "texto": resposta["leitura"], "origem": MODELO}
+        mensagens = mensagens[:2] + [{"role": "assistant", "content": conteudo},
+                                     {"role": "user", "content": f"Refaça. Problema: {motivo}."}]
+    return None
