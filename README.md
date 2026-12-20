@@ -23,10 +23,32 @@ Dois consumidores leem o mesmo resultado do pipeline: a plataforma web e o relat
 | LTV | `analise/ltv.py` | Projeção de receita por retenção e prazo |
 | Relatório | `powerbi/gerar.py` | Gera o projeto Power BI e os CSVs que ele lê |
 
-Fluxo de um pedido de texto:
+Fluxo dos dados, da origem ao uso:
 
 ```text
-página web → API → repositório (ficha) → destaques (fatos e ações) → redação (Groq) → validação → cache → página web
+Dados/*.csv
+    │
+    ▼
+   raw ───► bronze ───► silver ───► gold
+ (texto)    (views)     (tipado)    (perfis + modelo)
+                           │             │
+                           └──────┬──────┘
+                                  ▼
+                       indicadores.carregar
+                                  │
+              ┌───────────────────┴───────────────────┐
+              ▼                                       ▼
+        API (FastAPI)                           CSVs em data/powerbi/csv
+              │                                       │
+     ┌────────┼─────────────┐                         ▼
+     ▼        ▼             ▼                  projeto Power BI
+ consultas  LTV      destaques por regra
+ e fichas                   │
+                            ▼
+                    ficha ──► Groq ──► validação ──► cache
+                                           │
+                                  recusada 3 vezes, sem chave
+                                  ou serviço fora: texto por regras
 ```
 
 - **Sem Groq:** se a chave faltar, o serviço falhar ou a validação recusar três respostas, o texto sai das regras.
