@@ -1,13 +1,18 @@
 # Junta.AI
 
-Perfil de clientes sobre a base fornecida pela TOTVS ao Enterprise Challenge 2025 da FIAP.
+Segmentação de clientes por contratação, plataforma web e relatório Power BI, sobre a base fornecida pela TOTVS ao
+Enterprise Challenge 2025 da FIAP. A versão original está em [`legacy/`](legacy/), apenas para consulta.
 
-O projeto está sendo reconstruído. A versão original está em [`legacy/`](legacy/), apenas para consulta.
+```
+CSVs → DuckDB (raw → bronze → silver → gold) → perfis (K-Means) → plataforma web + API (FastAPI) e Power BI
+```
 
 ## Perfis de clientes
 
-Seis perfis do que cada cliente tem contratado, sobre os clientes com contrato vigente e ao menos um contrato não
-gratuito de valor positivo, fora do segmento `TOTVS` (10.378 clientes, com data de corte em 26/03/2025).
+Seis perfis do que cada cliente tem contratado (número de linhas de receita, tempo de casa e participação de SaaS,
+licença e manutenção, cloud, serviços e software complementar), sobre os 10.378 clientes com contrato vigente e ao menos
+um contrato não gratuito de valor positivo, fora do segmento `TOTVS`, com data de corte em 26/03/2025. O modelo ajustado
+fica na camada gold e classifica clientes novos ou contratações simuladas sem reajuste.
 
 | Perfil | Clientes | MRR |
 |---|---|---|
@@ -18,13 +23,12 @@ gratuito de valor positivo, fora do segmento `TOTVS` (10.378 clientes, com data 
 | Software com serviços | 9% | 18% |
 | Concentrado em serviços | 4% | 9% |
 
-São uma segmentação construída, não grupos naturais. Como se chegou a ela está em
-[`docs/experimentos.md`](docs/experimentos.md).
+É uma segmentação construída sobre a contratação, não grupos naturais nos dados.
 
 ## Resultados
 
-**Os seis perfis separam os clientes por receita e uso do atendimento, mas não por satisfação.** A comparação usa só
-o que não entrou na formação dos grupos; o efeito vai de 0 (nenhuma diferença) a 1.
+**Os perfis separam os clientes por receita e uso do atendimento, mas não por satisfação.** A comparação usa só o que
+não entrou na formação dos grupos; o efeito vai de 0 (nenhuma diferença) a 1.
 
 | O que foi comparado | Entre perfis | Entre grupos formados só pelo porte |
 |---|---|---|
@@ -34,46 +38,68 @@ o que não entrou na formação dos grupos; o efeito vai de 0 (nenhuma diferenç
 | Nota de suporte | menos de 0,01 | menos de 0,01 |
 | Nota relacional | menos de 0,01 | menos de 0,01 |
 
-- **Receita:** o MRR mediano vai de 77, em *SaaS de poucas linhas*, a 779, em *concentrado em serviços*. O perfil
-  explica bem mais essa diferença que o porte do cliente.
-- **Atendimento:** os perfis diferem no volume de tickets, tanto quanto o porte, e mais que ele nos tickets por
-  contrato.
-- **Satisfação:** nenhum par de perfis tem diferença relevante nas notas. As notas existem para menos da metade dos
-  clientes.
+O MRR mediano vai de 77, em *SaaS de poucas linhas*, a 779, em *Concentrado em serviços*. Os testes e a comparação par
+a par estão em [`notebooks/05_validacao_estatistica.ipynb`](notebooks/05_validacao_estatistica.ipynb).
 
-Os testes e a comparação par a par estão em
-[`notebooks/05_validacao_estatistica.ipynb`](notebooks/05_validacao_estatistica.ipynb).
+## Plataforma web
 
-A camada gold guarda o perfil de cada cliente em `gold.perfil_contratacao` e o modelo ajustado em
-`gold.modelo_escala` e `gold.modelo_centros`.
+Carteira com filtros e exportação, ficha do cliente, fluxo de tickets, classificação de uma contratação nova ou
+simulada, simulador de LTV e um assistente de perguntas. A API é documentada em `/docs`; o detalhe está em
+[`docs/plataforma.md`](docs/plataforma.md).
 
-## Entregas
+<table>
+<tr>
+<td><img src="docs/img/perfis.png" alt="Perfis"><br><sub>Perfis: indicadores e composição</sub></td>
+<td><img src="docs/img/carteira.png" alt="Carteira"><br><sub>Carteira e ficha do cliente</sub></td>
+</tr>
+<tr>
+<td><img src="docs/img/tickets.png" alt="Tickets"><br><sub>Fluxo de tickets por etapa</sub></td>
+<td><img src="docs/img/classificar.png" alt="Classificar"><br><sub>Classificação de uma contratação simulada</sub></td>
+</tr>
+<tr>
+<td><img src="docs/img/simulador.png" alt="Simulador de LTV"><br><sub>Simulador de LTV</sub></td>
+<td><img src="docs/img/assistente.png" alt="Assistente"><br><sub>Assistente de perguntas</sub></td>
+</tr>
+</table>
 
-- **Plataforma web:** carteira com filtros e exportação, ficha de cada cliente e classificação de uma contratação
-  nova ou simulada nos seis perfis e simulador de LTV por perfil, com retenção e prazo à escolha. A API que a atende
-  é documentada em `/docs`. A leitura de cliente e de perfil é redigida pela API do
-  [Groq](https://console.groq.com), com a chave em `GROQ_API_KEY` (os dados da ficha são enviados ao serviço). O
-  código escolhe os destaques e as ações sugeridas; o modelo só escreve a manchete e a leitura. Os modelos, em ordem de preferência, ficam em
-  `JUNTAAI_MODELO` (separados por vírgula); quando a cota diária de um acaba, o pedido segue para o próximo. Um botão
-  no canto da página abre o assistente, que responde perguntas sobre perfis, clientes, tickets e LTV a partir de
-  consultas à base. Sem a chave, o resumo é montado por regras e o assistente fica indisponível.
-- **Relatório Power BI:** jornada do cliente por perfil, os perfis lado a lado e o LTV simulado.
+- **LTV simulado:** receita recorrente projetada com retenção anual e prazo à escolha, igual para todos os clientes, sem
+  margem nem desconto. Clientes sem MRR ficam fora.
+- **Textos gerados:** o código seleciona e ordena os fatos que mais fogem do perfil e as ações sugeridas; o modelo de
+  linguagem (Groq) só redige a manchete e a leitura. A resposta é recusada se citar número que não está na ficha, número
+  por extenso ou termo interpretativo. Sem a chave, o texto é montado por regras.
+- **Assistente:** o modelo escolhe uma entre seis consultas à base e o código a executa; a resposta traz a tabela e uma
+  frase validada contra os resultados.
+- **Cache:** textos e respostas do assistente ficam em memória por 24 horas, por pergunta normalizada e por consulta.
 
-O LTV é uma simulação: receita recorrente projetada por 36 meses com retenção anual suposta de 70%, 80% ou 90%.
+## Relatório Power BI
+
+Gerado a partir da camada gold em `data/powerbi/JuntaAI.pbip`, em quatro páginas.
+
+<table>
+<tr>
+<td><img src="docs/img/dashboard-jornada.png" alt="Jornada do Cliente"><br><sub>Jornada do cliente</sub></td>
+<td><img src="docs/img/dashboard-perfis.png" alt="Perfis lado a lado"><br><sub>Perfis lado a lado</sub></td>
+</tr>
+<tr>
+<td><img src="docs/img/dashboard-tickets.png" alt="Fluxo de tickets"><br><sub>Fluxo de tickets</sub></td>
+<td><img src="docs/img/dashboard-ltv.png" alt="LTV simulado"><br><sub>LTV simulado</sub></td>
+</tr>
+</table>
 
 ## Estrutura
 
 | Caminho | Conteúdo |
 |---|---|
-| `src/juntaai/` | código do pipeline e dos experimentos de agrupamento |
-| `src/juntaai/api/` | API e página web da plataforma |
+| `src/juntaai/ingestao`, `transformacao` | camadas raw, bronze, silver e gold |
+| `src/juntaai/analise`, `modelo` | tabela por cliente, indicadores, LTV, significância e modelo de perfis |
+| `src/juntaai/api/` | API, página web, destaques, textos gerados, assistente e cache |
 | `src/juntaai/powerbi/` | gerador do relatório |
+| `src/juntaai/experimentos/` | seleção do agrupamento |
 | `notebooks/` | diagnóstico, exploração, escolha dos grupos, perfis e validação estatística |
-| `docs/` | experimentos de agrupamento |
+| `docs/` | documentação técnica e imagens |
 | `tests/` | testes |
 | `legacy/` | versão original |
-| `Dados/` | CSVs de origem (fora do Git) |
-| `data/` | banco DuckDB e resultados gerados (fora do Git) |
+| `Dados/`, `data/` | CSVs de origem e banco DuckDB com resultados gerados (fora do Git) |
 
 ## Como executar
 
@@ -90,20 +116,25 @@ $env:PYTHONPATH = "src"
 .venv\Scripts\python -m pytest
 ```
 
-Depois da gold, a plataforma fica em http://localhost:8765 e o relatório é gerado em `data/powerbi/JuntaAI.pbip`
-(abrir no Power BI Desktop e clicar em Atualizar):
+Depois da gold, a plataforma fica em http://localhost:8765 e o relatório é gerado em `data/powerbi/` (abrir o `.pbip` no
+Power BI Desktop e clicar em Atualizar):
 
 ```powershell
 .venv\Scripts\python -m juntaai.api.app
 .venv\Scripts\python -m juntaai.powerbi.gerar
 ```
 
-Para refazer a escolha dos grupos (cerca de 10 minutos, resultados em `data/experimentos/`), necessário antes do
-notebook 03:
+A seleção do agrupamento (cerca de 10 minutos, resultados em `data/experimentos/`) é necessária antes do notebook 03:
 
 ```powershell
 .venv\Scripts\python -m juntaai.experimentos.carteira
 .venv\Scripts\python -m juntaai.experimentos.checagens
 ```
 
-Depois, abra os notebooks de `notebooks/`, na ordem, usando o `.venv` como kernel.
+### Configuração
+
+| Variável | Uso |
+|---|---|
+| `GROQ_API_KEY` | chave da API do [Groq](https://console.groq.com); os dados da ficha são enviados ao serviço. Sem ela, os textos são montados por regras e o assistente fica indisponível |
+| `JUNTAAI_MODELO` | modelos do Groq em ordem de preferência, separados por vírgula; padrão `openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b`. Quando a cota diária de um acaba, o pedido segue para o próximo |
+| `JUNTAAI_CACHE_HORAS` | validade do cache de textos, em horas; padrão 24 |
