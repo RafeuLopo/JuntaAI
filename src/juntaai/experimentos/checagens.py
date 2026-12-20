@@ -20,11 +20,11 @@ from sklearn.tree import DecisionTreeClassifier
 from juntaai.analise.clientes import CORTE
 from juntaai.experimentos import carteira as ct
 from juntaai.experimentos import criterios as cr
-from juntaai.experimentos import executar as ex
-from juntaai.experimentos.atendimento import agrupar
+from juntaai.experimentos import comum
+from juntaai.experimentos.carteira import agrupar
 from juntaai.transformacao.silver import BANCO
 
-SAIDA = ex.SAIDA / "checagens"
+SAIDA = comum.SAIDA / "checagens"
 CORTE_PASSADO = CORTE.replace(year=CORTE.year - 1)
 # variante -> identificador da solução escolhida
 ESCOLHIDAS = {"A": "A-P3-robusta-True-0.0-kmeans---6", "B": "B-P3-robusta-True-0.0-kmeans---5"}
@@ -87,7 +87,7 @@ def medir(originais: pd.DataFrame, c: dict) -> dict:
     completa = agrupar(x, c, 0)
     aris = []
     for r in range(AMOSTRAS_ARI):
-        linhas = ex.subamostra(len(x), r)
+        linhas = comum.subamostra(len(x), r)
         aris.append(cr.ari(completa[linhas], agrupar(x[linhas], c, r)))
     return {"silhouette": float(cr.internas(x, completa)["silhouette"]), "ari": float(np.mean(aris))}
 
@@ -252,7 +252,7 @@ def main() -> None:
     publicos = ct.carregar_publicos()
 
     nulos, reais = [], []
-    with Parallel(n_jobs=ex.PROCESSOS) as paralelo:
+    with Parallel(n_jobs=comum.PROCESSOS) as paralelo:
         for variante, df in publicos.items():
             c = configuracao(variante)
             reais.append({"variante": variante, **medir(df[ct.variaveis(c)].astype(float), c),
@@ -260,7 +260,7 @@ def main() -> None:
             estrato = estratos(df, variante)
             medidas = paralelo(delayed(medir_sem_grupos)(df, estrato, c, s) for s in range(AMOSTRAS_NULO))
             nulos += [dict(variante=variante, **m) for m in medidas]
-            ex.avisar(f"checagens: referência exigente da variante {variante} concluída")
+            comum.avisar(f"checagens: referência exigente da variante {variante} concluída")
     pd.DataFrame(reais).to_csv(SAIDA / "real.csv", index=False)
     pd.DataFrame(nulos).to_csv(SAIDA / "sem_grupos.csv", index=False)
     reaparecimento(publicos).to_csv(SAIDA / "reaparecimento.csv", index=False)
@@ -270,7 +270,7 @@ def main() -> None:
     partes = [teste_no_tempo(nome, atual) for nome in ("todos", "sobreviventes")]
     for tabela in partes[0]:
         pd.concat([p[tabela] for p in partes]).to_csv(SAIDA / f"{tabela}.csv", index=False)
-    ex.avisar("checagens: teste no tempo concluído")
+    comum.avisar("checagens: teste no tempo concluído")
 
 
 if __name__ == "__main__":

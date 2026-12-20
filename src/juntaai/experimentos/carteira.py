@@ -18,21 +18,29 @@ import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
 from scipy.stats import norm
+from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
+from sklearn.mixture import GaussianMixture
 from sklearn.model_selection import cross_val_score
 from sklearn.tree import DecisionTreeClassifier
 
-from juntaai.analise.clientes import CORTE
+from juntaai.analise.clientes import CORTE, montar_clientes
 from juntaai.experimentos import criterios as cr
-from juntaai.experimentos import executar as ex
-from juntaai.experimentos.atendimento import agrupar, carregar
-from juntaai.experimentos.produtos import LINHAS
+from juntaai.experimentos import comum
 from juntaai.experimentos.representacao import transformar
 from juntaai.transformacao.silver import BANCO
 
-SAIDA = ex.SAIDA / "carteira"
+SAIDA = comum.SAIDA / "carteira"
 ROTULOS = SAIDA / "rotulos"
 
+# principais linhas de receita, usadas nos indicadores de posse
+LINHAS = {
+    "linha_serie_t_licenca": "CDU TOTVS SERIE T",
+    "linha_serie_t_saas": "SAAS SERIE T",
+    "linha_intera_saas": "SAAS INTERA SOFTWARE",
+    "linha_cloud": "CLOUD COMPUTING.",
+    "linha_complementar": "SOFTWARE COMPLEMENTAR",
+}
 MODALIDADES = {
     "mod_tradicional": "modalidade = 'MODALIDADE TRADICIONAL'",
     "mod_assinatura_complementar": "modalidade = 'MODALIDADE ASSINATURA COMPLEMENTAR'",
@@ -66,6 +74,30 @@ CONJUNTOS = {
 SEGMENTOS_REGRA = ["porte alto", "linha única", "demais"]
 CHAVES = ["variante", "conjunto", "escala", "corte", "pca", "algoritmo", "covariancia", "k"]
 AMOSTRAS_NULO = 20
+
+
+def carregar() -> pd.DataFrame:
+    """Universo, com a posse das principais linhas de receita e a linha perdida desde 2020."""
+    possui = ", ".join(f"max((linha_receita = '{nome}')::INT) AS {coluna}" for coluna, nome in LINHAS.items())
+    with duckdb.connect(str(BANCO), read_only=True) as con:
+        df = montar_clientes(con)
+        produtos = con.execute(f"SELECT cliente_id, {possui} FROM silver.contratos WHERE vigente GROUP BY 1").df()
+        perdidas = con.execute("""
+            SELECT cliente_id FROM (
+                SELECT cliente_id, linha_receita FROM silver.contratos GROUP BY 1, 2
+                HAVING NOT bool_or(vigente)
+                   AND bool_or(situacao = 'CANCELADO' AND data_assinatura >= DATE '2020-01-01'))
+            GROUP BY 1""").df().cliente_id
+    df = df.join(produtos.set_index("cliente_id").reindex(df.index).fillna(0).astype(float))
+    df["linha_perdida_2020"] = df.index.isin(perdidas)
+    return df
+
+
+def agrupar(x: np.ndarray, c: dict, semente: int) -> np.ndarray:
+    if c["algoritmo"] == "kmeans":
+        return KMeans(c["k"], n_init=4, random_state=semente).fit_predict(x)
+    return GaussianMixture(c["k"], covariance_type=c["covariancia"], reg_covar=1e-2, n_init=2,
+                           random_state=semente).fit(x).predict(x)
 
 
 def carregar_publicos() -> dict:
@@ -131,7 +163,7 @@ def estruturais(ref: Referencias, originais: pd.DataFrame, rotulos: np.ndarray) 
 def estabilidade(x, c, completa, repeticoes):
     valores, jaccards = [], []
     for r in range(repeticoes):
-        linhas = ex.subamostra(len(x), r)
+        linhas = comum.subamostra(len(x), r)
         rotulos = agrupar(x[linhas], c, r)
         valores.append(cr.ari(completa[linhas], rotulos))
         jaccards.append(cr.jaccard_por_grupo(completa[linhas], rotulos))
@@ -179,8 +211,8 @@ def validar(df, ref, c) -> dict:
     np.save(ROTULOS / f"{linha['id']}.npy", completa.astype(np.int8))
     linha.update(estruturais(ref, originais, completa))
     linha.update(cr.internas(x, completa))
-    linha.update(estabilidade(x, c, completa, ex.AMOSTRAS))
-    linha["ari_sementes"] = float(np.mean([cr.ari(completa, agrupar(x, c, s)) for s in range(1, ex.SEMENTES + 1)]))
+    linha.update(estabilidade(x, c, completa, comum.AMOSTRAS))
+    linha["ari_sementes"] = float(np.mean([cr.ari(completa, agrupar(x, c, s)) for s in range(1, comum.SEMENTES + 1)]))
     nulos = [silhouette_sem_grupos(originais, c, s) for s in range(AMOSTRAS_NULO)]
     linha["silhouette_nulo_max"] = float(np.max(nulos))
     linha["silhouette_nulo_media"] = float(np.mean(nulos))
@@ -256,20 +288,20 @@ def main() -> None:
     ROTULOS.mkdir(parents=True)
     publicos = carregar_publicos()
     refs = {v: Referencias(df, v) for v, df in publicos.items()}
-    ex.avisar(f"carteira: variante A com {len(publicos['A'])} clientes, B com {len(publicos['B'])}")
+    comum.avisar(f"carteira: variante A com {len(publicos['A'])} clientes, B com {len(publicos['B'])}")
 
     configs = configuracoes()
-    with Parallel(n_jobs=ex.PROCESSOS) as paralelo:
+    with Parallel(n_jobs=comum.PROCESSOS) as paralelo:
         avaliacoes = []
         for i in range(0, len(configs), 6):
             avaliacoes += paralelo(delayed(validar)(publicos[c["variante"]], refs[c["variante"]], c)
                                    for c in configs[i:i + 6])
             pd.DataFrame(avaliacoes).to_csv(SAIDA / "avaliacoes.csv", index=False)
-            ex.avisar(f"carteira, avaliação: {len(avaliacoes)}/{len(configs)}")
+            comum.avisar(f"carteira, avaliação: {len(avaliacoes)}/{len(configs)}")
 
     v = pd.DataFrame(avaliacoes)
     aprovados = v[v.aprovado.astype(bool)] if len(v) else v
-    ex.avisar(f"carteira: {len(aprovados)} de {len(v)} atendem todos os critérios")
+    comum.avisar(f"carteira: {len(aprovados)} de {len(v)} atendem todos os critérios")
     if len(aprovados):
         finalistas = [pela_regra(g) for _, g in aprovados.groupby(["variante", "algoritmo", "grupos"])]
     elif len(v):  # nada aprovado: a mais próxima de cada variante, apenas para descrição
@@ -294,7 +326,7 @@ def main() -> None:
     pd.DataFrame(todos_filtros).to_csv(SAIDA / "filtros.csv", index=False)
     (SAIDA / "resumo.json").write_text(json.dumps({"corte": str(CORTE), "aprovados": int(len(aprovados)),
                                                    "avaliados": int(len(v))}), encoding="utf-8")
-    ex.avisar(f"carteira: {len(f)} finalistas descritos")
+    comum.avisar(f"carteira: {len(f)} finalistas descritos")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Junta.AI</title>
+<style>
+:root{--navy:#002A3C;--t:#99F3ED;--t2:#00E9C6;--bg:#f0f0f0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#2a3142;font:14px "Segoe UI",system-ui,sans-serif;padding-bottom:20px}
+header{background:var(--navy);color:#fff;padding:0 24px;display:flex;align-items:center;gap:28px;height:58px}
+header b{font-size:19px;color:var(--t2)}header nav button{background:none;border:0;border-bottom:3px solid transparent;color:#cde;padding:17px 14px;cursor:pointer;font:inherit}
+header nav button.on{color:#fff;border-color:var(--t2);font-weight:700}
+main{padding:18px 22px}h3{margin:0 0 10px;font-size:15px}h2{margin:0;font-size:21px;color:var(--navy)}
+.box{background:#fff;border-radius:6px;padding:14px;margin-bottom:12px}
+button,select,input{font:inherit}
+input,select{padding:7px 9px;border:1px solid #c6ccd2;border-radius:4px;background:#fff}
+.bt{background:var(--navy);color:#fff;border:0;border-radius:4px;padding:8px 14px;cursor:pointer;text-decoration:none;display:inline-block}
+.bt.s{background:#fff;color:var(--navy);border:1px solid var(--navy);padding:4px 10px}
+.f{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+small{color:#667}.res small{color:#cde}
+.cartoes{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px}
+.cartoes button{background:#fff;border:0;border-top:5px solid var(--t);border-radius:6px;padding:12px;text-align:left;cursor:pointer;color:var(--navy)}
+.cartoes b{display:block;min-height:38px}.cartoes span{display:block;color:#667}
+.cartoes button.on{background:var(--navy);color:#fff;border-top-color:var(--t2)}.cartoes button.on span{color:var(--t)}
+.g3{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.bar{display:grid;grid-template-columns:160px 1fr 50px;gap:8px;align-items:center;margin:5px 0}.bar span:nth-child(2){height:14px;background:var(--t);display:block}
+.fluxo{display:flex;align-items:stretch;gap:6px;margin-bottom:12px;flex-wrap:wrap}.fluxo i{align-self:center;font-size:26px;color:#99a;font-style:normal}
+.fluxo button{flex:1;min-width:140px;border:0;border-bottom:6px solid var(--t2);border-radius:6px;background:#fff;padding:12px;cursor:pointer;color:var(--navy)}
+.fluxo b{display:block;font-size:26px}.fluxo span{font-weight:700}.fluxo small{display:block}
+.fluxo button.fim{border-bottom-color:#c6ccd2;background:#fafafa}.fluxo button.on{background:var(--navy);color:#fff}.fluxo button.on small{color:var(--t)}
+table{border-collapse:collapse;width:100%}td,th{padding:7px 9px;border-bottom:1px solid #eee;text-align:left}
+th{font-size:12px;color:#667;cursor:pointer}td.n,th.n{text-align:right}
+tr[data-id]{cursor:pointer}tr[data-id]:hover,tr.on{background:#E5FBFC}
+.tag{background:var(--t);color:var(--navy);border-radius:10px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:12px}
+.kpi{background:#fff;border-radius:4px;overflow:hidden;text-align:center}
+.kpi i{display:block;background:var(--navy);color:#fff;font-style:normal;font-size:12px;padding:3px}
+.kpi b{display:block;font-size:21px;color:var(--navy);padding:8px 4px}
+.ia{border-left:4px solid var(--t2);background:#E5FBFC;padding:12px;border-radius:4px;margin-bottom:12px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.res{background:var(--navy);color:#fff;border-radius:8px;padding:18px;margin-bottom:12px}
+.res h2{color:var(--t2);margin:4px 0 10px}
+.d{display:grid;grid-template-columns:190px 1fr;gap:8px;align-items:center;margin:4px 0}.d span:last-child{height:10px;background:var(--t);display:block;border-radius:5px}
+@media(max-width:950px){.g2,.split{grid-template-columns:1fr!important}}
+</style>
+</head>
+<body>
+<header><b>Junta.AI</b><nav id="nav"></nav></header>
+<main id="app"></main>
+<script>
+let T,G={perfil:"",tipo:"",prioridade:"",etapa:"",pagina:0},P=null,O,area="perfis",F={perfil:"",uf:"",segmento:"",mrr_min:"",q:"",ordem:"mrr",pagina:0},L,C=null,S={contratos:[],anos:1,origem:null},R=null,resumo=null;
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const n=(v,d=0)=>v==null?"–":v.toLocaleString("pt-BR",{maximumFractionDigits:d,minimumFractionDigits:d});
+const qs=()=>new URLSearchParams(Object.entries(F).filter(x=>x[1]!==""));
+const kpi=(t,v)=>`<div class="kpi"><i>${t}</i><b>${v}</b></div>`;
+const api=async(u,o)=>(await fetch(u,o)).json();
+
+function filtros(){const sel=(k,t,v)=>`<select data-f="${k}"><option value="">${t}</option>${v.map(x=>`<option ${F[k]==x?"selected":""}>${esc(x)}</option>`).join("")}</select>`;
+ return `<div class="f box"><input data-f="q" placeholder="Código" value="${esc(F.q)}" style="width:110px">${sel("perfil","Todos os perfis",Object.keys(O.perfis))}${sel("uf","UF",O.ufs)}${sel("segmento","Segmento",O.segmentos)}<input data-f="mrr_min" type="number" placeholder="MRR mínimo" value="${F.mrr_min}" style="width:120px"><a class="bt" href="/api/clientes.csv?${qs()}">Exportar lista</a></div>`}
+function lista(){return `<div class="box"><p style="margin:0 0 8px"><b>${n(L.total)}</b> clientes · MRR somado ${n(L.mrr)}</p><table><tr><th>Cliente</th><th data-o="mrr" class="n">MRR ▾</th></tr>
+ ${L.linhas.map(r=>`<tr data-id="${r.cliente_id}" class="${C?.cliente_id==r.cliente_id?"on":""}"><td><b>${r.cliente_id}</b><br><small>${r.perfil}</small></td><td class="n">${n(r.mrr)}</td></tr>`).join("")}</table>
+ <p class="f"><button class="bt s" data-pg="-1">Anterior</button> página ${F.pagina+1} de ${Math.max(1,Math.ceil(L.total/50))} <button class="bt s" data-pg="1">Próxima</button></p></div>`}
+
+const textoResumo=()=>`<div class="ia"><b>Resumo do cliente</b><p>${esc(resumo)}</p><small>Texto montado por regras a partir dos números da ficha.</small></div>`;
+function ficha(){if(!C)return `<div class="box">Escolha um cliente na lista.</div>`;
+ return `<div class="box f" style="justify-content:space-between"><div><h2>${C.cliente_id} <span class="tag">${C.perfil}</span></h2>${esc(C.segmento??"segmento não informado")} · ${C.uf??"UF não informada"}</div><div class="f"><button class="bt s" data-acao="resumo">Gerar resumo</button><button class="bt" data-acao="simular">E se mudar a contratação?</button></div></div>
+ ${resumo?textoResumo():""}
+ <div class="kpis">${kpi("MRR",n(C.mrr))}${kpi("LTV simulado (80%)",n(C.ltv))}${kpi("Linhas",n(C.linhas_vigentes))}${kpi("Anos de casa",n(C.tempo_casa_anos,1))}${kpi("Nota de suporte",n(C.sup_nota_media,1))}${kpi("Nota relacional",n(C.rel_nota_media,1))}</div>
+ <div class="g2"><div class="box"><h3>Contratos vigentes</h3><table><tr><th>Linha de receita</th><th class="n">Qtd</th></tr>${C.contratos.map(c=>`<tr><td>${esc(c.linha)}${c.servico?" <small>(serviço)</small>":""}</td><td class="n">${c.qtd}</td></tr>`).join("")}</table></div>
+ <div class="box"><h3>Tickets recentes <small>(${n(C.tickets_12m)} em 12 meses)</small></h3><table>${C.tickets.map(t=>`<tr><td>${t.data_criacao}</td><td>${esc(t.tipo)}</td><td>${esc(t.status)}</td><td><small>${esc(t.fila)}</small></td></tr>`).join("")||"<tr><td>Nenhum ticket</td></tr>"}</table></div></div>`}
+
+const mista=l=>O.linhas[l]>.05&&O.linhas[l]<.95;
+function classificar(){
+ const editor=`<div class="box"><h3>${S.origem?"Contratação de "+S.origem+" (simulação)":"Cliente novo"}</h3>
+ <p class="f">Anos de casa <input data-anos type="number" min="0" step="0.5" value="${(+S.anos).toFixed(1)}" style="width:90px"><button class="bt s" data-acao="novo">Começar do zero</button></p>
+ <table><tr><th>Linha de receita</th><th class="n">Contratos</th></tr>${S.contratos.map((c,i)=>`<tr><td>${esc(c.linha)}${mista(c.linha)?` <select data-serv="${i}" style="margin-left:8px"><option value="0">vendido como software</option><option value="1" ${c.servico?"selected":""}>vendido como serviço</option></select>`:""}</td><td class="n"><input type="number" min="0" data-qtd="${i}" value="${c.qtd}" style="width:70px"></td></tr>`).join("")}</table>
+ <p class="f"><select id="nova" style="max-width:320px">${Object.keys(O.linhas).map(l=>`<option>${esc(l)}</option>`).join("")}</select><button class="bt" data-acao="add">Adicionar linha</button></p></div>`;
+ let res=`<div class="box">Adicione ao menos um contrato.</div>`;
+ if(R){const max=Math.max(...Object.values(R.distancias));
+  res=`<div class="res">${S.antes&&S.antes!=R.perfil?`<small>Era ${S.antes}. Passaria para</small>`:`<small>${S.antes?"Continua em":"Perfil indicado"}</small>`}<h2>${R.perfil}</h2>${n(O.perfis[R.perfil].pct_clientes)}% da base · MRR mediano ${n(O.perfis[R.perfil].mrr_mediano)}</div>
+  <div class="box"><h3>Proximidade de cada perfil</h3>${Object.entries(R.distancias).map(([p,d])=>`<div class="d"><span>${p}</span><span style="width:${100*(1-d/(max*1.1))}%"></span></div>`).join("")}<small>Quanto maior a barra, mais parecida é a contratação com o centro do perfil.</small></div>`}
+ return `<div class="g2">${editor}<div>${res}</div></div>`}
+
+function desenhar(){
+ $("#nav").innerHTML=[["perfis","Perfis"],["carteira","Carteira"],["tickets","Tickets"],["classificar","Classificar"]].map(([k,v])=>`<button data-area="${k}" class="${area==k?"on":""}">${v}</button>`).join("");
+ $("#app").innerHTML=area=="perfis"?perfis():area=="tickets"?tickets():area=="classificar"?classificar():filtros()+`<div class="split" style="display:grid;grid-template-columns:330px 1fr;gap:12px;align-items:start">${lista()}<div>${ficha()}</div></div>`}
+function barras(o,f){const max=Math.max(...Object.values(o));return Object.entries(o).map(([k,v])=>`<div class="bar"><span>${esc(k)}</span><span style="width:${max?100*v/max:0}%"></span><span>${f(v)}</span></div>`).join("")}
+function perfis(){const nomes=Object.keys(O.perfis),sel=P??nomes[0],p=O.perfis[sel];
+ return `<div class="cartoes">${nomes.map(k=>{const r=O.perfis[k];return `<button data-perfil="${k}" class="${k==sel?"on":""}"><b>${k}</b><span>${n(r.pct_clientes)}% dos clientes</span><span>${n(r.pct_mrr)}% do MRR</span></button>`}).join("")}</div>
+ <div class="ia"><b>${sel}</b><p>${esc(p.resumo)}</p><small>Texto montado por regras a partir dos números abaixo.</small></div>
+ <div class="kpis">${kpi("Clientes",n(p.clientes))}${kpi("MRR mediano",n(p.mrr_mediano))}${kpi("Linhas",n(p.linhas,1))}${kpi("Anos de casa",n(p.anos,1))}${kpi("Nota de suporte",n(p.nota_suporte,1))}${kpi("Nota relacional",n(p.nota_relacional,1))}${kpi("LTV simulado (80%)",n(p.ltv.base))}</div>
+ <div class="g3"><div class="box"><h3>Composição dos contratos</h3>${barras(p.composicao,v=>n(v)+"%")}</div><div class="box"><h3>Segmento</h3>${barras(p.segmento,v=>n(v)+"%")}</div><div class="box"><h3>UF</h3>${barras(p.uf,v=>n(v)+"%")}</div></div>
+ <button class="bt" data-ver="${sel}">Ver os clientes deste perfil</button>`}
+
+function tickets(){const sel=(k,t,v)=>`<select data-g="${k}"><option value="">${t}</option>${v.map(x=>`<option ${G[k]==x?"selected":""}>${esc(x)}</option>`).join("")}</select>`;
+ const caixa=e=>{const d=T.etapas[e]??{tickets:0,dias:null};return `<button data-etapa="${e}" class="${G.etapa==e?"on":""}${O.abertas.includes(e)?"":" fim"}"><span>${e}</span><b>${n(d.tickets)}</b><small>${d.tickets?"abertos há "+n(d.dias)+" dias (mediana)":"nenhum"}</small></button>`};
+ return `<div class="box f">${sel("perfil","Todos os perfis",Object.keys(O.perfis))}${sel("tipo","Todos os tipos",O.tipos)}${sel("prioridade","Todas as prioridades",O.prioridades)}<small>Tickets criados nos 12 meses até o corte, pela situação atual.</small></div>
+ <div class="fluxo">${O.etapas.map(caixa).join('<i>›</i>')}</div>
+ <div class="box"><h3>${G.etapa||"Em andamento"} <small>(${n(T.total)} tickets, do mais recente ao mais antigo)</small></h3><table><tr><th>Cliente</th><th>Aberto em</th><th class="n">Dias</th><th>Etapa</th><th>Tipo</th><th>Prioridade</th><th>Fila</th></tr>
+ ${T.linhas.map(r=>`<tr data-id="${r.cliente_id}"><td><b>${r.cliente_id}</b></td><td>${r.data_criacao}</td><td class="n">${r.dias}</td><td>${r.etapa}</td><td>${esc(r.tipo)}</td><td>${r.prioridade}</td><td><small>${esc(r.fila)}</small></td></tr>`).join("")}</table>
+ <p class="f"><button class="bt s" data-pt="-1">Anterior</button> página ${G.pagina+1} de ${Math.max(1,Math.ceil(T.total/50))} <button class="bt s" data-pt="1">Próxima</button></p></div>`}
+async function carregarTickets(){T=await api("/api/tickets?"+new URLSearchParams(G));desenhar()}
+
+async function carregar(){L=await api("/api/clientes?"+qs());desenhar()}
+async function abrir(id){C=await api("/api/clientes/"+encodeURIComponent(id));resumo=null;area="carteira";desenhar();scrollTo(0,0)}
+async function avaliar(){R=S.contratos.some(c=>c.qtd>0)?await api("/api/classificar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)}):null;desenhar()}
+
+document.addEventListener("click",async e=>{const t=e.target.closest("[data-perfil],[data-ver],[data-etapa],[data-pt],[data-area],[data-id],[data-acao],[data-pg],[data-o]");if(!t)return;const d=t.dataset;
+ if(d.area){area=d.area;if(area=="classificar")return avaliar();if(area=="tickets")return carregarTickets();return desenhar()}
+ if(d.perfil){P=d.perfil;return desenhar()}
+ if(d.ver){F.perfil=d.ver;F.pagina=0;area="carteira";return carregar()}
+ if(d.etapa){G.etapa=G.etapa==d.etapa?"":d.etapa;G.pagina=0;return carregarTickets()}
+ if(d.pt){G.pagina=Math.max(0,Math.min(G.pagina+ +d.pt,Math.ceil(T.total/50)-1));return carregarTickets()}
+ if(d.id)return abrir(d.id);
+ if(d.pg){F.pagina=Math.max(0,Math.min(F.pagina+ +d.pg,Math.ceil(L.total/50)-1));return carregar()}
+ if(d.o){F.ordem=d.o;F.pagina=0;return carregar()}
+ if(d.acao=="resumo"){resumo=(await api("/api/clientes/"+C.cliente_id+"/resumo")).texto;return desenhar()}
+ if(d.acao=="simular"){S={contratos:C.contratos.map(c=>({...c})),anos:C.tempo_casa_anos,origem:C.cliente_id,antes:C.perfil};area="classificar";return avaliar()}
+ if(d.acao=="novo"){S={contratos:[],anos:0,origem:null};return avaliar()}
+ if(d.acao=="add"){const l=$("#nova").value,s=O.linhas[l]>=.5,x=S.contratos.find(c=>c.linha==l&&c.servico==s);x?x.qtd++:S.contratos.push({linha:l,servico:s,qtd:1});return avaliar()}});
+document.addEventListener("change",e=>{const d=e.target.dataset,v=e.target.value;
+ if(d.g){G[d.g]=v;G.pagina=0;return carregarTickets()}
+ if(d.f){F[d.f]=v;F.pagina=0;return carregar()}
+ if("anos"in d){S.anos=+v;return avaliar()}
+ if(d.qtd){S.contratos[d.qtd].qtd=+v;return avaliar()}
+ if(d.serv){S.contratos[d.serv].servico=v=="1";return avaliar()}});
+(async()=>{O=await api("/api/opcoes");L=await api("/api/clientes?"+qs());
+ const q=new URLSearchParams(location.search);
+ if(q.get("cliente")){await abrir(q.get("cliente"));if(q.get("area")=="classificar")document.querySelector('[data-acao="simular"]').click()}else if(q.get("area")=="tickets"){area="tickets";await carregarTickets()}else{area=q.get("area")||area;desenhar()}})();
+</script>
+</body>
+</html>
