@@ -1,5 +1,7 @@
 """Testes da API. Requerem o banco carregado até a gold."""
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -103,3 +105,81 @@ def test_resumos_gerados_ficam_guardados(repo):
         assert api.get(f"/api/clientes/{codigo.lower()}/resumo").json()["texto"] == "Texto."
         assert api.get("/api/perfis/Licença e manutenção/resumo").json()["texto"] == "Texto."
     assert len(chamadas) == 2
+
+
+def assistente_falso(respostas):
+    """Modelo falso: responde à escolha da consulta com ``respostas[0]`` e à frase final com a frase dada."""
+    chamadas = []
+
+    def gerar(mensagens):
+        chamadas.append(mensagens)
+        if "Você escolhe a consulta" in mensagens[0]["content"]:
+            return json.dumps(respostas["escolha"])
+        return json.dumps({"resposta": respostas["frase"]})
+
+    return gerar, chamadas
+
+
+def test_assistente_responde_com_consulta_e_guarda_em_cache(repo):
+    gerar, chamadas = assistente_falso({"escolha": {"consulta": "comparar_perfis", "parametros": {"metrica": "Receita"}},
+                                        "frase": "Veja a tabela."})
+    api = TestClient(criar_app(repo, gerar=gerar))
+    r = api.post("/api/assistente", json={"pergunta": "Qual perfil tem mais receita?"}).json()
+    assert r["resposta"] == "Veja a tabela." and len(r["tabela"]["linhas"]) == 6
+    assert r["fatos"][0].startswith("Maior: ")
+    assert len(chamadas) == 2
+    assert api.post("/api/assistente", json={"pergunta": "QUAL perfil tem MAIS receita"}).json() == r
+    assert len(chamadas) == 2
+    mesma_consulta = api.post("/api/assistente", json={"pergunta": "ranking de receita por perfil"}).json()
+    assert mesma_consulta == r and len(chamadas) == 3
+
+
+def test_assistente_lista_clientes_com_filtros_e_numero_da_pergunta(repo):
+    gerar, _ = assistente_falso({"escolha": {"consulta": "lista_clientes", "parametros": {
+        "perfil": "licenca e manutencao", "uf": "sp", "mrr_min": "1000"}}, "frase": "Há clientes com MRR acima de 1000."})
+    r = TestClient(criar_app(repo, gerar=gerar)).post(
+        "/api/assistente", json={"pergunta": "clientes de SP em Licença e manutenção com MRR acima de 1000"}).json()
+    assert r["resposta"] == "Há clientes com MRR acima de 1000."
+    assert 0 < len(r["tabela"]["linhas"]) <= 10 and r["tabela"]["coluna_cliente"] == 0
+    assert all(linha[1] == "Licença e manutenção" and linha[2] == "SP" for linha in r["tabela"]["linhas"])
+
+
+def test_assistente_recusa_frase_com_numero_inventado_e_usa_o_titulo(repo):
+    gerar, _ = assistente_falso({"escolha": {"consulta": "perfil", "parametros": {"perfil": "Concentrado em serviços"}},
+                                 "frase": "São 777777 clientes."})
+    r = TestClient(criar_app(repo, gerar=gerar)).post("/api/assistente", json={"pergunta": "fale do perfil"}).json()
+    assert r["resposta"] == "Resultado da consulta: Perfil Concentrado em serviços." and r["tabela"]["linhas"]
+
+
+def test_assistente_avisa_quando_nao_sabe_ou_o_parametro_nao_existe(repo):
+    gerar, _ = assistente_falso({"escolha": {"consulta": None}, "frase": ""})
+    r = TestClient(criar_app(repo, gerar=gerar)).post("/api/assistente", json={"pergunta": "o que acham do produto?"}).json()
+    assert r["resposta"].startswith("Não sei responder isso") and r["tabela"] is None
+    gerar, _ = assistente_falso({"escolha": {"consulta": "cliente", "parametros": {"codigo": "NAOEXISTE"}}, "frase": ""})
+    r = TestClient(criar_app(repo, gerar=gerar)).post("/api/assistente", json={"pergunta": "o cliente NAOEXISTE"}).json()
+    assert "Não encontrei o cliente" in r["resposta"]
+
+
+def test_assistente_sem_servico_e_pergunta_invalida(api):
+    r = api.post("/api/assistente", json={"pergunta": "qual perfil tem mais receita?"}).json()
+    assert r["resposta"].startswith("Não consegui interpretar") and r["tabela"] is None
+    assert api.post("/api/assistente", json={"pergunta": "x"}).status_code == 422
+    assert api.post("/api/assistente", json={"pergunta": "a" * 301}).status_code == 422
+
+
+def test_assistente_cobre_as_demais_consultas(repo):
+    escolhas = [{"consulta": "cliente", "parametros": {"codigo": None}}, {"consulta": "tickets", "parametros": {
+        "tipo": "duvida", "prioridade": "alta"}}, {"consulta": "ltv", "parametros": {"retencao": "90", "meses": 48}},
+        {"consulta": "ltv", "parametros": {"perfil": "SaaS", "retencao": 10}}]
+    codigo = repo.clientes.index[0]
+    escolhas[0]["parametros"]["codigo"] = codigo.lower()
+    resultados = []
+    for escolha in escolhas:
+        gerar, _ = assistente_falso({"escolha": escolha, "frase": "Pronto."})
+        resultados.append(TestClient(criar_app(repo, gerar=gerar)).post(
+            "/api/assistente", json={"pergunta": f"teste {len(resultados)}"}).json())
+    assert resultados[0]["titulo"] == f"Cliente {codigo}" and resultados[0]["tabela"]["linhas"]
+    assert resultados[1]["titulo"] == "Tickets por etapa"
+    assert resultados[1]["fatos"][0] == "Filtros aplicados: tipo dúvida, prioridade Alta"
+    assert resultados[2]["titulo"] == "LTV simulado" and len(resultados[2]["tabela"]["linhas"]) == 4
+    assert "retenção" in resultados[3]["resposta"]

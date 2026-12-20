@@ -40,6 +40,15 @@ tr[data-id]{cursor:pointer}tr[data-id]:hover,tr.on{background:#E5FBFC}
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
 .res{background:var(--navy);color:#fff;border-radius:8px;padding:18px;margin-bottom:12px}
 .res h2{color:var(--t2);margin:4px 0 10px}
+#chatbt{position:fixed;right:22px;bottom:22px;background:var(--navy);color:var(--t2);border:0;border-radius:24px;padding:12px 20px;font-weight:700;cursor:pointer;box-shadow:0 3px 12px #0005;z-index:5}
+#chatbox{position:fixed;right:22px;bottom:76px;width:400px;max-width:calc(100vw - 44px);height:540px;max-height:calc(100vh - 100px);background:#fff;border-radius:10px;box-shadow:0 6px 28px #0006;display:none;flex-direction:column;z-index:5;overflow:hidden}
+#chatbox.on{display:flex}#chatbox header{height:46px;padding:0 14px;justify-content:space-between;gap:0}#chatbox header b{font-size:15px}
+#chatbox header button{background:none;border:0;color:#fff;font-size:20px;cursor:pointer}
+#chatmsgs{flex:1;overflow:auto;padding:12px;background:#f6f8f9}
+.m{margin:0 0 10px;padding:8px 11px;border-radius:8px;max-width:92%}.m.u{background:var(--navy);color:#fff;margin-left:auto}.m.a{background:#fff;border:1px solid #dde}
+.m table{font-size:12px;margin-top:6px}.m td,.m th{padding:3px 6px}.m ul{margin:6px 0 0;padding-left:18px;font-size:13px}.m small{display:block;margin-top:6px}
+.sug{display:block;width:100%;text-align:left;background:#fff;border:1px solid #c6ccd2;border-radius:6px;padding:7px 9px;margin-bottom:6px;cursor:pointer;color:var(--navy)}
+#chatform{display:flex;gap:6px;padding:10px;border-top:1px solid #dde}#chatform input{flex:1}
 .d{display:grid;grid-template-columns:190px 1fr;gap:8px;align-items:center;margin:4px 0}.d span:last-child{height:10px;background:var(--t);display:block;border-radius:5px}
 @media(max-width:950px){.g2,.split{grid-template-columns:1fr!important}}
 </style>
@@ -47,6 +56,10 @@ tr[data-id]{cursor:pointer}tr[data-id]:hover,tr.on{background:#E5FBFC}
 <body>
 <header><b>Junta.AI</b><nav id="nav"></nav></header>
 <main id="app"></main>
+<button id="chatbt" type="button">Assistente</button>
+<section id="chatbox"><header><b>Assistente</b><button type="button" id="chatx" aria-label="Fechar">×</button></header>
+<div id="chatmsgs"></div>
+<form id="chatform" autocomplete="off"><input id="chatin" maxlength="300" placeholder="Pergunte sobre perfis e clientes"><button class="bt" id="chatok">Enviar</button></form></section>
 <script>
 let T,G={perfil:"",tipo:"",prioridade:"",etapa:"",pagina:0},P=null,O,area="perfis",F={perfil:"",uf:"",segmento:"",mrr_min:"",q:"",ordem:"mrr",pagina:0},L,C=null,S={contratos:[],anos:1,origem:null},R=null,resumo=null,I={},gerando=false,V={perfil:"",retencao:80,meses:36},M;
 const $=s=>document.querySelector(s);
@@ -117,6 +130,23 @@ async function carregar(){L=await api("/api/clientes?"+qs());desenhar()}
 async function abrir(id){C=await api("/api/clientes/"+encodeURIComponent(id));resumo=null;area="carteira";desenhar();scrollTo(0,0)}
 async function avaliar(){R=S.contratos.some(c=>c.qtd>0)?await api("/api/classificar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)}):null;desenhar()}
 
+const SUGESTOES=["Qual perfil tem mais receita?","Clientes de SP do perfil Licença e manutenção com MRR acima de 5 mil","Quanto o perfil Concentrado em serviços projeta com 90% de retenção em 48 meses?"];
+let chat=[],pensando=false;
+function tabelaChat(t){if(!t)return"";return `<table><tr>${t.colunas.map(c=>`<th>${esc(c)}</th>`).join("")}</tr>${t.linhas.map(l=>`<tr ${t.coluna_cliente!=null?`data-id="${esc(l[t.coluna_cliente])}"`:""}>${l.map(c=>`<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</table>`}
+function desenharChat(){const m=$("#chatmsgs");
+ m.innerHTML=(chat.length?"":`<p>Pergunte sobre os perfis, a carteira, os tickets ou o LTV. Alguns exemplos:</p>${SUGESTOES.map(s=>`<button type="button" class="sug" data-sug="${esc(s)}">${esc(s)}</button>`).join("")}`)
+  +chat.map(x=>x.u?`<div class="m u">${esc(x.u)}</div>`:`<div class="m a">${esc(x.resposta)}${x.fatos?.length?`<ul>${x.fatos.map(f=>`<li>${esc(f)}</li>`).join("")}</ul>`:""}${tabelaChat(x.tabela)}${x.titulo?`<small>${esc(x.titulo)}: números calculados na base; a frase é gerada por IA.</small>`:""}</div>`).join("")
+  +(pensando?`<div class="m a"><small>Consultando…</small></div>`:"");
+ m.scrollTop=m.scrollHeight;$("#chatok").disabled=pensando}
+async function perguntar(texto){texto=texto.trim();if(!texto||pensando)return;
+ $("#chatbox").classList.add("on");chat.push({u:texto});pensando=true;desenharChat();
+ try{const r=await fetch("/api/assistente",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pergunta:texto})});
+  chat.push(r.ok?await r.json():{resposta:"Não consegui responder agora."})}catch{chat.push({resposta:"Não consegui responder agora."})}
+ pensando=false;desenharChat()}
+$("#chatbt").onclick=()=>{$("#chatbox").classList.toggle("on");desenharChat();$("#chatin").focus()};
+$("#chatx").onclick=()=>$("#chatbox").classList.remove("on");
+$("#chatform").onsubmit=e=>{e.preventDefault();const i=$("#chatin"),t=i.value;i.value="";perguntar(t)};
+document.addEventListener("click",async e=>{const s=e.target.closest("[data-sug]");if(s)return perguntar(s.dataset.sug)});
 document.addEventListener("click",async e=>{const t=e.target.closest("[data-ia],[data-perfil],[data-ver],[data-etapa],[data-pt],[data-area],[data-id],[data-acao],[data-pg],[data-o]");if(!t)return;const d=t.dataset;
  if(d.area){area=d.area;if(area=="classificar")return avaliar();if(area=="tickets")return carregarTickets();if(area=="simulador")return carregarSimulacao();return desenhar()}
  if(d.ia){gerando=true;desenhar();try{I[d.ia]=await api("/api/perfis/"+encodeURIComponent(d.ia)+"/resumo")}finally{gerando=false}return desenhar()}
@@ -140,6 +170,7 @@ document.addEventListener("change",e=>{const d=e.target.dataset,v=e.target.value
  if(d.serv){S.contratos[d.serv].servico=v=="1";return avaliar()}});
 (async()=>{O=await api("/api/opcoes");L=await api("/api/clientes?"+qs());
  const q=new URLSearchParams(location.search);
+ if(q.get("assistente"))perguntar(q.get("assistente"));
  if(q.get("cliente")){await abrir(q.get("cliente"));if(q.get("area")=="classificar")document.querySelector('[data-acao="simular"]').click()}else if(q.get("area")=="tickets"){area="tickets";await carregarTickets()}else{area=q.get("area")||area;area=="simulador"?await carregarSimulacao():desenhar()}})();
 </script>
 </body>

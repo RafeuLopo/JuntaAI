@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from juntaai.analise import indicadores, ltv
 from juntaai.api import destaques, ia, resumo
+from juntaai.api.assistente import TAMANHO_MAXIMO_DA_PERGUNTA, Assistente
 from juntaai.api.cache import CacheComValidade
 from juntaai.api.repositorio import Repositorio, limpar
 from juntaai.transformacao.silver import BANCO
@@ -28,6 +29,10 @@ class Contrato(BaseModel):
     qtd: int = Field(ge=0, le=10_000)
 
 
+class Pergunta(BaseModel):
+    pergunta: str = Field(min_length=2, max_length=TAMANHO_MAXIMO_DA_PERGUNTA)
+
+
 class Contratacao(BaseModel):
     contratos: list[Contrato]
     anos: float = Field(ge=0, le=100)
@@ -37,6 +42,7 @@ def criar_app(repo: Repositorio, gerar=ia.groq) -> FastAPI:
     app = FastAPI(title="JuntaAI", description="Perfis de clientes")
 
     textos = CacheComValidade()
+    assistente = Assistente(repo, gerar)
 
     def por_regra(texto: str) -> dict:
         return {"texto": texto, "origem": "regra"}
@@ -118,6 +124,10 @@ def criar_app(repo: Repositorio, gerar=ia.groq) -> FastAPI:
     def simular_ltv(retencao: float = Query(ltv.CENARIOS["base"], ge=0.3, le=1),
                     meses: int = Query(ltv.MESES, ge=1, le=120)):
         return limpar(ltv.simular(repo.clientes, retencao, meses))
+
+    @app.post("/api/assistente")
+    def perguntar(pergunta: Pergunta):
+        return limpar(assistente.responder(pergunta.pergunta))
 
     @app.post("/api/classificar")
     def classificar(contratacao: Contratacao):

@@ -33,7 +33,7 @@ ESPERA_SEGUNDOS = 60
 ESPERA_MAXIMA_DO_LIMITE = 15
 TERMOS_BARRADOS = ["churn", "cancel", "evasão", "risco de saída", "satisf", "insatisf"]
 TERMOS_INTERPRETATIVOS = ["indic", "demonstr", "sugere", "sugerindo", "revela", "reflet", "mostrando", "engajamento",
-                          "fidelidade", "potencial", "ampliando", "consolidad"]
+                          "fidelidade", "potencial", "ampliando", "consolidad", "r$"]
 NUMEROS_POR_EXTENSO = re.compile(r"\b(dois|duas|três|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|vinte|trinta|"
                                  r"cem|mil|milhão|milhões|metade|dobro|triplo)\b")
 
@@ -51,7 +51,7 @@ Regras:
 - Use somente os fatos da ficha. Não acrescente causas, intenções nem conclusões.
 - Descreva o que acontece; não interprete. Evite verbos como indicar, mostrar, demonstrar, sugerir e refletir, e
   adjetivos de valor como significativo ou consolidado.
-- Escreva todos os números em algarismos, exatamente como estão na ficha. Não calcule outros nem use "dobro",
+- Escreva todos os números em algarismos, exatamente como estão na ficha e sem símbolo de moeda. Não calcule outros nem use "dobro",
   "metade" ou números por extenso.
 - Quando o destaque for dado ausente (como MRR não informado), diga que o dado falta.
 - Não recomende ações. Não fale em cancelamento, risco de saída nem satisfação.
@@ -114,9 +114,9 @@ def ficha_do_perfil(nome: str, perfil: dict, destaques: list[dict]) -> str:
         "", _destaques(destaques)])
 
 
-def recusa(resposta: dict, ficha: str) -> str | None:
-    """Motivo para recusar a resposta, ou ``None`` se ela passa."""
-    texto = f"{resposta['manchete']} {resposta['leitura']}".lower()
+def problema_no_texto(texto: str, ficha: str) -> str | None:
+    """Motivo para recusar um texto escrito a partir de ``ficha``, ou ``None`` se ele passa."""
+    texto = texto.lower()
     da_ficha = ficha.lower()
     estranhos = numeros(texto) - numeros(ficha)
     if estranhos:
@@ -131,6 +131,11 @@ def recusa(resposta: dict, ficha: str) -> str | None:
     if interpretativos:
         return f"interpretação que a ficha não traz ({', '.join(interpretativos)}); descreva apenas os fatos"
     return None
+
+
+def recusa(resposta: dict, ficha: str) -> str | None:
+    """Motivo para recusar a manchete e a leitura, ou ``None`` se elas passam."""
+    return problema_no_texto(f"{resposta['manchete']} {resposta['leitura']}", ficha)
 
 
 def groq(mensagens: list[dict]) -> str:
@@ -152,12 +157,12 @@ def groq(mensagens: list[dict]) -> str:
             time.sleep(espera + 0.5)
 
 
-def redigir(ficha: str, gerar=groq) -> dict | None:
-    """``{"manchete", "texto", "origem"}`` aprovado na verificação, ou ``None``.
+def pedir(mensagens: list[dict], validar, gerar=groq) -> dict | None:
+    """Resposta em JSON aprovada por ``validar``, ou ``None``.
 
-    ``gerar`` recebe as mensagens e devolve o texto da resposta.
+    ``validar`` recebe a resposta e devolve o motivo da recusa, ou ``None``. A cada recusa o modelo é chamado de novo,
+    com o motivo, até ``TENTATIVAS``. ``gerar`` recebe as mensagens e devolve o texto da resposta.
     """
-    mensagens = [{"role": "system", "content": INSTRUCOES}, {"role": "user", "content": ficha}]
     for _ in range(TENTATIVAS):
         try:
             conteudo = gerar(mensagens)
@@ -165,11 +170,20 @@ def redigir(ficha: str, gerar=groq) -> dict | None:
             return None
         try:
             resposta = json.loads(conteudo)
-            motivo = recusa(resposta, ficha)
-        except (ValueError, KeyError, TypeError):
+            motivo = validar(resposta)
+        except (ValueError, KeyError, TypeError, AttributeError):
             motivo = "resposta fora do formato pedido"
         if motivo is None:
-            return {"manchete": resposta["manchete"], "texto": resposta["leitura"], "origem": MODELO}
+            return resposta
         mensagens = mensagens[:2] + [{"role": "assistant", "content": conteudo},
                                      {"role": "user", "content": f"Refaça. Problema: {motivo}."}]
     return None
+
+
+def redigir(ficha: str, gerar=groq) -> dict | None:
+    """``{"manchete", "texto", "origem"}`` aprovado na verificação, ou ``None``."""
+    mensagens = [{"role": "system", "content": INSTRUCOES}, {"role": "user", "content": ficha}]
+    resposta = pedir(mensagens, lambda r: recusa(r, ficha), gerar)
+    if resposta is None:
+        return None
+    return {"manchete": resposta["manchete"], "texto": resposta["leitura"], "origem": MODELO}
