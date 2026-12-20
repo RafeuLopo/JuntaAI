@@ -51,10 +51,6 @@ Dados/*.csv
                                   ou serviço fora: texto por regras
 ```
 
-- **Sem Groq:** se a chave faltar, o serviço falhar ou a validação recusar três respostas, o texto sai das regras.
-- **Validação:** o código recusa número fora da ficha, número por extenso e termo interpretativo.
-- **Estado:** a API não grava nada; ao reiniciar, a base é relida e o cache começa vazio.
-
 ## Pipeline de dados
 
 Um único banco DuckDB (`data/juntaai.duckdb`), com um schema por camada. Cada etapa lê só a anterior e pode ser
