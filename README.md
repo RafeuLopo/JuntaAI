@@ -21,6 +21,29 @@ gratuito de valor positivo, fora do segmento `TOTVS` (10.378 clientes, com data 
 São uma segmentação construída, não grupos naturais. Como se chegou a ela está em
 [`docs/experimentos.md`](docs/experimentos.md).
 
+## Resultados
+
+**Os seis perfis separam os clientes por receita e uso do atendimento, mas não por satisfação.** A comparação usa só
+o que não entrou na formação dos grupos; o efeito vai de 0 (nenhuma diferença) a 1.
+
+| O que foi comparado | Entre perfis | Entre grupos formados só pelo porte |
+|---|---|---|
+| MRR | 0,27 | 0,06 |
+| Tickets por contrato | 0,21 | 0,12 |
+| Tickets em 12 meses | 0,34 | 0,38 |
+| Nota de suporte | menos de 0,01 | menos de 0,01 |
+| Nota relacional | menos de 0,01 | menos de 0,01 |
+
+- **Receita:** o MRR mediano vai de 77, em *SaaS de poucas linhas*, a 779, em *concentrado em serviços*. O perfil
+  explica bem mais essa diferença que o porte do cliente.
+- **Atendimento:** os perfis diferem no volume de tickets, tanto quanto o porte, e mais que ele nos tickets por
+  contrato.
+- **Satisfação:** nenhum par de perfis tem diferença relevante nas notas. As notas existem para menos da metade dos
+  clientes.
+
+Os testes e a comparação par a par estão em
+[`notebooks/05_validacao_estatistica.ipynb`](notebooks/05_validacao_estatistica.ipynb).
+
 A camada gold guarda o perfil de cada cliente em `gold.perfil_contratacao` e o modelo ajustado em
 `gold.modelo_escala` e `gold.modelo_centros`.
 
@@ -39,7 +62,7 @@ O LTV é uma simulação: receita recorrente projetada por 36 meses com retenç�
 | `src/juntaai/` | código do pipeline e dos experimentos de agrupamento |
 | `src/juntaai/api/` | API e página web da plataforma |
 | `src/juntaai/powerbi/` | gerador do relatório |
-| `notebooks/` | diagnóstico, exploração, escolha dos grupos e perfis |
+| `notebooks/` | diagnóstico, exploração, escolha dos grupos, perfis e validação estatística |
 | `docs/` | experimentos de agrupamento |
 | `tests/` | testes |
 | `legacy/` | versão original |

@@ -31,6 +31,14 @@ manutenção, cloud, serviços e software complementar.
 - **Interpretável:** cada perfil cabe em uma frase, e três deles podem ser aplicados por um filtro de duas condições.
 - **Não repete o porte** do cliente.
 
+## Os perfis diferem no que não os formou?
+
+Comparação por Kruskal-Wallis ou qui-quadrado e, nas variáveis numéricas, Mann-Whitney em cada par de perfis com
+correção de Bonferroni. Como o número de clientes é grande, vale o tamanho do efeito, não o valor-p.
+
+- MRR, valor e quantidade de contratos, produtos e tickets diferem, com efeito de médio a alto.
+- As notas de suporte e relacional praticamente não diferem: nenhum par de perfis tem diferença relevante.
+
 ## O que os perfis não são
 
 - **Não são grupos naturais.** São uma segmentação construída: os clientes variam de forma contínua, e a silhouette
@@ -43,4 +51,5 @@ manutenção, cloud, serviços e software complementar.
 
 - Escolha dos grupos: [`notebooks/03_escolha_dos_grupos.ipynb`](../notebooks/03_escolha_dos_grupos.ipynb).
 - Perfis: [`notebooks/04_perfil_de_clientes.ipynb`](../notebooks/04_perfil_de_clientes.ipynb).
+- Comparação estatística: [`notebooks/05_validacao_estatistica.ipynb`](../notebooks/05_validacao_estatistica.ipynb).
 - Código dos dois primeiros experimentos: histórico do Git, commit `7523ae3`.
