@@ -7,6 +7,32 @@ Enterprise Challenge 2025 da FIAP. A versão original está em [`legacy/`](legac
 CSVs → DuckDB (raw → bronze → silver → gold) → perfis (K-Means) → plataforma web + API (FastAPI) e Power BI
 ```
 
+## Arquitetura
+
+Dois consumidores leem o mesmo resultado do pipeline: a plataforma web e o relatório Power BI.
+
+| Componente | Código | Função |
+|---|---|---|
+| Página web | `api/web/index.html` | Página única: perfis, carteira, tickets, classificação, simulador de LTV e chat do assistente |
+| API | `api/app.py` | Rotas FastAPI; recebe o repositório e a função de redação na criação, o que permite trocar o Groq nos testes |
+| Repositório | `api/repositorio.py` | Carrega a base na subida e responde listas, fichas, tickets e classificações da memória |
+| Destaques | `api/destaques.py` | Regras que comparam cliente e perfil e geram fatos, ações e peso |
+| Redação | `api/ia.py` | Pede ao Groq manchete e leitura a partir da ficha, valida a resposta e troca de modelo quando a cota acaba |
+| Assistente | `api/assistente.py` | O modelo escolhe uma consulta e seus parâmetros; o código a executa; o modelo escreve a resposta |
+| Cache | `api/cache.py` | Guarda em memória os textos aprovados e as respostas do assistente |
+| LTV | `analise/ltv.py` | Projeção de receita por retenção e prazo |
+| Relatório | `powerbi/gerar.py` | Gera o projeto Power BI e os CSVs que ele lê |
+
+Fluxo de um pedido de texto:
+
+```text
+página web → API → repositório (ficha) → destaques (fatos e ações) → redação (Groq) → validação → cache → página web
+```
+
+- **Sem Groq:** se a chave faltar, o serviço falhar ou a validação recusar três respostas, o texto sai das regras.
+- **Validação:** o código recusa número fora da ficha, número por extenso e termo interpretativo.
+- **Estado:** a API não grava nada; ao reiniciar, a base é relida e o cache começa vazio.
+
 ## Pipeline de dados
 
 Um único banco DuckDB (`data/juntaai.duckdb`), com um schema por camada. Cada etapa lê só a anterior e pode ser
