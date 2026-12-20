@@ -48,7 +48,7 @@ tr[data-id]{cursor:pointer}tr[data-id]:hover,tr.on{background:#E5FBFC}
 <header><b>Junta.AI</b><nav id="nav"></nav></header>
 <main id="app"></main>
 <script>
-let T,G={perfil:"",tipo:"",prioridade:"",etapa:"",pagina:0},P=null,O,area="perfis",F={perfil:"",uf:"",segmento:"",mrr_min:"",q:"",ordem:"mrr",pagina:0},L,C=null,S={contratos:[],anos:1,origem:null},R=null,resumo=null;
+let T,G={perfil:"",tipo:"",prioridade:"",etapa:"",pagina:0},P=null,O,area="perfis",F={perfil:"",uf:"",segmento:"",mrr_min:"",q:"",ordem:"mrr",pagina:0},L,C=null,S={contratos:[],anos:1,origem:null},R=null,resumo=null,I={},gerando=false,V={perfil:"",retencao:80,meses:36},M;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const n=(v,d=0)=>v==null?"–":v.toLocaleString("pt-BR",{maximumFractionDigits:d,minimumFractionDigits:d});
@@ -62,10 +62,10 @@ function lista(){return `<div class="box"><p style="margin:0 0 8px"><b>${n(L.tot
  ${L.linhas.map(r=>`<tr data-id="${r.cliente_id}" class="${C?.cliente_id==r.cliente_id?"on":""}"><td><b>${r.cliente_id}</b><br><small>${r.perfil}</small></td><td class="n">${n(r.mrr)}</td></tr>`).join("")}</table>
  <p class="f"><button class="bt s" data-pg="-1">Anterior</button> página ${F.pagina+1} de ${Math.max(1,Math.ceil(L.total/50))} <button class="bt s" data-pg="1">Próxima</button></p></div>`}
 
-const textoResumo=()=>`<div class="ia"><b>Resumo do cliente</b><p>${esc(resumo)}</p><small>Texto montado por regras a partir dos números da ficha.</small></div>`;
+const bloco=(titulo,r,base)=>`<div class="ia"><b>${esc(titulo)}</b>${r.manchete?`<p><b>${esc(r.manchete)}</b></p>`:""}<p>${esc(r.texto)}</p>${r.implicacoes.length?`<ul>${r.implicacoes.map(i=>`<li>${esc(i.fato)} → <b>${esc(i.acao)}</b></li>`).join("")}</ul>`:""}<small>${r.origem=="regra"?"Texto montado por regras a partir dos números "+base+".":"Texto gerado pelo modelo "+esc(r.origem)+" a partir dos números "+base+". As ações sugeridas vêm de regras. Confira antes de usar."}</small></div>`;
 function ficha(){if(!C)return `<div class="box">Escolha um cliente na lista.</div>`;
- return `<div class="box f" style="justify-content:space-between"><div><h2>${C.cliente_id} <span class="tag">${C.perfil}</span></h2>${esc(C.segmento??"segmento não informado")} · ${C.uf??"UF não informada"}</div><div class="f"><button class="bt s" data-acao="resumo">Gerar resumo</button><button class="bt" data-acao="simular">E se mudar a contratação?</button></div></div>
- ${resumo?textoResumo():""}
+ return `<div class="box f" style="justify-content:space-between"><div><h2>${C.cliente_id} <span class="tag">${C.perfil}</span></h2>${esc(C.segmento??"segmento não informado")} · ${C.uf??"UF não informada"}</div><div class="f"><button class="bt s" data-acao="resumo" ${gerando?"disabled":""}>${gerando?"Gerando…":"Gerar resumo"}</button><button class="bt" data-acao="simular">E se mudar a contratação?</button></div></div>
+ ${resumo?bloco("Resumo do cliente",resumo,"da ficha"):""}
  <div class="kpis">${kpi("MRR",n(C.mrr))}${kpi("LTV simulado (80%)",n(C.ltv))}${kpi("Linhas",n(C.linhas_vigentes))}${kpi("Anos de casa",n(C.tempo_casa_anos,1))}${kpi("Nota de suporte",n(C.sup_nota_media,1))}${kpi("Nota relacional",n(C.rel_nota_media,1))}</div>
  <div class="g2"><div class="box"><h3>Contratos vigentes</h3><table><tr><th>Linha de receita</th><th class="n">Qtd</th></tr>${C.contratos.map(c=>`<tr><td>${esc(c.linha)}${c.servico?" <small>(serviço)</small>":""}</td><td class="n">${c.qtd}</td></tr>`).join("")}</table></div>
  <div class="box"><h3>Tickets recentes <small>(${n(C.tickets_12m)} em 12 meses)</small></h3><table>${C.tickets.map(t=>`<tr><td>${t.data_criacao}</td><td>${esc(t.tipo)}</td><td>${esc(t.status)}</td><td><small>${esc(t.fila)}</small></td></tr>`).join("")||"<tr><td>Nenhum ticket</td></tr>"}</table></div></div>`}
@@ -82,13 +82,24 @@ function classificar(){
   <div class="box"><h3>Proximidade de cada perfil</h3>${Object.entries(R.distancias).map(([p,d])=>`<div class="d"><span>${p}</span><span style="width:${100*(1-d/(max*1.1))}%"></span></div>`).join("")}<small>Quanto maior a barra, mais parecida é a contratação com o centro do perfil.</small></div>`}
  return `<div class="g2">${editor}<div>${res}</div></div>`}
 
+function simulador(){const nomes=Object.keys(O.perfis),x=V.perfil?M.perfis[V.perfil]:M.todos;
+ const campo=(k,t,min,max)=>`<label class="f">${t} <input data-v="${k}" type="number" min="${min}" max="${max}" value="${V[k]}" style="width:80px"></label>`;
+ return `<div class="box f"><select data-v="perfil"><option value="">Todos os perfis</option>${nomes.map(k=>`<option ${V.perfil==k?"selected":""}>${k}</option>`).join("")}</select>${campo("retencao","Retenção anual (%)",30,100)}${campo("meses","Prazo (meses)",1,120)}</div>
+ <div class="kpis">${kpi("Receita projetada",n(x.total))}${kpi("Cliente de MRR mediano",n(x.mediano))}${kpi("MRR atual",n(x.mrr))}${kpi("Clientes com MRR",n(x.clientes))}</div>
+ <div class="g2"><div class="box"><h3>Receita projetada por ano</h3>${barras(Object.fromEntries(x.anos.map((v,i)=>["Ano "+(i+1),v])),v=>curto(v))}</div>
+ <div class="box"><h3>Por perfil, com as mesmas premissas</h3><table><tr><th>Perfil</th><th class="n">Receita projetada</th><th class="n">Cliente mediano</th></tr>${nomes.map(k=>`<tr class="${V.perfil==k?"on":""}"><td>${k}</td><td class="n">${n(M.perfis[k].total)}</td><td class="n">${n(M.perfis[k].mediano)}</td></tr>`).join("")}</table></div></div>
+ <small>Simulação: a retenção é uma premissa, igual para todos os clientes. O valor é receita recorrente, sem margem nem taxa de desconto. ${n(x.sem_mrr)} clientes sem MRR ficam de fora.</small>`}
+const curto=v=>v.toLocaleString("pt-BR",{notation:"compact",maximumFractionDigits:1});
+async function carregarSimulacao(){M=await api("/api/ltv?"+new URLSearchParams({retencao:V.retencao/100,meses:V.meses}));desenhar()}
+
 function desenhar(){
- $("#nav").innerHTML=[["perfis","Perfis"],["carteira","Carteira"],["tickets","Tickets"],["classificar","Classificar"]].map(([k,v])=>`<button data-area="${k}" class="${area==k?"on":""}">${v}</button>`).join("");
- $("#app").innerHTML=area=="perfis"?perfis():area=="tickets"?tickets():area=="classificar"?classificar():filtros()+`<div class="split" style="display:grid;grid-template-columns:330px 1fr;gap:12px;align-items:start">${lista()}<div>${ficha()}</div></div>`}
+ $("#nav").innerHTML=[["perfis","Perfis"],["carteira","Carteira"],["tickets","Tickets"],["classificar","Classificar"],["simulador","Simulador de LTV"]].map(([k,v])=>`<button data-area="${k}" class="${area==k?"on":""}">${v}</button>`).join("");
+ $("#app").innerHTML=area=="perfis"?perfis():area=="tickets"?tickets():area=="classificar"?classificar():area=="simulador"?simulador():filtros()+`<div class="split" style="display:grid;grid-template-columns:330px 1fr;gap:12px;align-items:start">${lista()}<div>${ficha()}</div></div>`}
 function barras(o,f){const max=Math.max(...Object.values(o));return Object.entries(o).map(([k,v])=>`<div class="bar"><span>${esc(k)}</span><span style="width:${max?100*v/max:0}%"></span><span>${f(v)}</span></div>`).join("")}
 function perfis(){const nomes=Object.keys(O.perfis),sel=P??nomes[0],p=O.perfis[sel];
  return `<div class="cartoes">${nomes.map(k=>{const r=O.perfis[k];return `<button data-perfil="${k}" class="${k==sel?"on":""}"><b>${k}</b><span>${n(r.pct_clientes)}% dos clientes</span><span>${n(r.pct_mrr)}% do MRR</span></button>`}).join("")}</div>
- <div class="ia"><b>${sel}</b><p>${esc(p.resumo)}</p><small>Texto montado por regras a partir dos números abaixo.</small></div>
+ ${bloco(sel,I[sel]??{texto:p.resumo,implicacoes:[],origem:"regra"},"abaixo")}
+ <p><button class="bt s" data-ia="${sel}" ${gerando?"disabled":""}>${gerando?"Gerando…":"Gerar leitura com IA"}</button></p>
  <div class="kpis">${kpi("Clientes",n(p.clientes))}${kpi("MRR mediano",n(p.mrr_mediano))}${kpi("Linhas",n(p.linhas,1))}${kpi("Anos de casa",n(p.anos,1))}${kpi("Nota de suporte",n(p.nota_suporte,1))}${kpi("Nota relacional",n(p.nota_relacional,1))}${kpi("LTV simulado (80%)",n(p.ltv.base))}</div>
  <div class="g3"><div class="box"><h3>Composição dos contratos</h3>${barras(p.composicao,v=>n(v)+"%")}</div><div class="box"><h3>Segmento</h3>${barras(p.segmento,v=>n(v)+"%")}</div><div class="box"><h3>UF</h3>${barras(p.uf,v=>n(v)+"%")}</div></div>
  <button class="bt" data-ver="${sel}">Ver os clientes deste perfil</button>`}
@@ -106,8 +117,9 @@ async function carregar(){L=await api("/api/clientes?"+qs());desenhar()}
 async function abrir(id){C=await api("/api/clientes/"+encodeURIComponent(id));resumo=null;area="carteira";desenhar();scrollTo(0,0)}
 async function avaliar(){R=S.contratos.some(c=>c.qtd>0)?await api("/api/classificar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)}):null;desenhar()}
 
-document.addEventListener("click",async e=>{const t=e.target.closest("[data-perfil],[data-ver],[data-etapa],[data-pt],[data-area],[data-id],[data-acao],[data-pg],[data-o]");if(!t)return;const d=t.dataset;
- if(d.area){area=d.area;if(area=="classificar")return avaliar();if(area=="tickets")return carregarTickets();return desenhar()}
+document.addEventListener("click",async e=>{const t=e.target.closest("[data-ia],[data-perfil],[data-ver],[data-etapa],[data-pt],[data-area],[data-id],[data-acao],[data-pg],[data-o]");if(!t)return;const d=t.dataset;
+ if(d.area){area=d.area;if(area=="classificar")return avaliar();if(area=="tickets")return carregarTickets();if(area=="simulador")return carregarSimulacao();return desenhar()}
+ if(d.ia){gerando=true;desenhar();try{I[d.ia]=await api("/api/perfis/"+encodeURIComponent(d.ia)+"/resumo")}finally{gerando=false}return desenhar()}
  if(d.perfil){P=d.perfil;return desenhar()}
  if(d.ver){F.perfil=d.ver;F.pagina=0;area="carteira";return carregar()}
  if(d.etapa){G.etapa=G.etapa==d.etapa?"":d.etapa;G.pagina=0;return carregarTickets()}
@@ -115,11 +127,12 @@ document.addEventListener("click",async e=>{const t=e.target.closest("[data-perf
  if(d.id)return abrir(d.id);
  if(d.pg){F.pagina=Math.max(0,Math.min(F.pagina+ +d.pg,Math.ceil(L.total/50)-1));return carregar()}
  if(d.o){F.ordem=d.o;F.pagina=0;return carregar()}
- if(d.acao=="resumo"){resumo=(await api("/api/clientes/"+C.cliente_id+"/resumo")).texto;return desenhar()}
+ if(d.acao=="resumo"){const id=C.cliente_id;gerando=true;desenhar();try{const r=await api("/api/clientes/"+id+"/resumo");if(C.cliente_id==id)resumo=r}finally{gerando=false}return desenhar()}
  if(d.acao=="simular"){S={contratos:C.contratos.map(c=>({...c})),anos:C.tempo_casa_anos,origem:C.cliente_id,antes:C.perfil};area="classificar";return avaliar()}
  if(d.acao=="novo"){S={contratos:[],anos:0,origem:null};return avaliar()}
  if(d.acao=="add"){const l=$("#nova").value,s=O.linhas[l]>=.5,x=S.contratos.find(c=>c.linha==l&&c.servico==s);x?x.qtd++:S.contratos.push({linha:l,servico:s,qtd:1});return avaliar()}});
 document.addEventListener("change",e=>{const d=e.target.dataset,v=e.target.value;
+ if(d.v){if(d.v=="perfil")V.perfil=v;else{const t=e.target;V[d.v]=Math.round(Math.min(+t.max,Math.max(+t.min,+v||V[d.v])))}return carregarSimulacao()}
  if(d.g){G[d.g]=v;G.pagina=0;return carregarTickets()}
  if(d.f){F[d.f]=v;F.pagina=0;return carregar()}
  if("anos"in d){S.anos=+v;return avaliar()}
@@ -127,7 +140,7 @@ document.addEventListener("change",e=>{const d=e.target.dataset,v=e.target.value
  if(d.serv){S.contratos[d.serv].servico=v=="1";return avaliar()}});
 (async()=>{O=await api("/api/opcoes");L=await api("/api/clientes?"+qs());
  const q=new URLSearchParams(location.search);
- if(q.get("cliente")){await abrir(q.get("cliente"));if(q.get("area")=="classificar")document.querySelector('[data-acao="simular"]').click()}else if(q.get("area")=="tickets"){area="tickets";await carregarTickets()}else{area=q.get("area")||area;desenhar()}})();
+ if(q.get("cliente")){await abrir(q.get("cliente"));if(q.get("area")=="classificar")document.querySelector('[data-acao="simular"]').click()}else if(q.get("area")=="tickets"){area="tickets";await carregarTickets()}else{area=q.get("area")||area;area=="simulador"?await carregarSimulacao():desenhar()}})();
 </script>
 </body>
 </html>

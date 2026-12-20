@@ -8,9 +8,18 @@ from juntaai.api.repositorio import Repositorio
 from juntaai.transformacao.silver import BANCO
 
 
+def sem_modelo(mensagens):
+    raise ConnectionRefusedError
+
+
 @pytest.fixture(scope="module")
-def api():
-    return TestClient(criar_app(Repositorio(BANCO)))
+def repo():
+    return Repositorio(BANCO)
+
+
+@pytest.fixture(scope="module")
+def api(repo):
+    return TestClient(criar_app(repo, gerar=sem_modelo))
 
 
 def test_lista_filtra_e_pagina(api):
@@ -59,3 +68,38 @@ def test_fluxo_de_tickets_filtra_e_soma_as_etapas(api):
 def test_cada_perfil_tem_resumo(api):
     perfis = api.get("/api/opcoes").json()["perfis"]
     assert len(perfis) == 6 and all(nome in p["resumo"] for nome, p in perfis.items())
+
+
+def test_resumos_usam_o_modelo_e_recorrem_a_regra(api, repo):
+    codigo = api.get("/api/clientes").json()["linhas"][0]["cliente_id"]
+    assert api.get(f"/api/clientes/{codigo}/resumo").json()["origem"] == "regra"
+    assert api.get("/api/perfis/Licença e manutenção/resumo").json()["origem"] == "regra"
+    assert api.get("/api/perfis/inexistente/resumo").status_code == 404
+    com_modelo = TestClient(criar_app(repo, gerar=lambda m: '{"manchete": "Titulo.", "leitura": "Texto."}'))
+    assert com_modelo.get(f"/api/clientes/{codigo}/resumo").json()["texto"] == "Texto."
+    assert com_modelo.get("/api/perfis/Licença e manutenção/resumo").json()["texto"] == "Texto."
+    assert all(parte >= 20 for parte in repo.linhas_ausentes(repo.ficha(codigo)).values())
+
+
+def test_simulacao_de_ltv(api):
+    base = api.get("/api/ltv").json()
+    maior = api.get("/api/ltv", params={"retencao": 0.9, "meses": 48}).json()
+    assert len(base["perfis"]) == 6 and len(base["todos"]["anos"]) == 3 and len(maior["todos"]["anos"]) == 4
+    assert maior["todos"]["total"] > base["todos"]["total"]
+    assert api.get("/api/ltv", params={"retencao": 1.2}).status_code == 422
+    assert api.get("/api/ltv", params={"meses": 0}).status_code == 422
+
+
+def test_resumos_gerados_ficam_guardados(repo):
+    chamadas = []
+
+    def gerar(mensagens):
+        chamadas.append(1)
+        return '{"manchete": "Titulo.", "leitura": "Texto."}'
+
+    api = TestClient(criar_app(repo, gerar=gerar))
+    codigo = api.get("/api/clientes").json()["linhas"][0]["cliente_id"]
+    for _ in range(3):
+        assert api.get(f"/api/clientes/{codigo.lower()}/resumo").json()["texto"] == "Texto."
+        assert api.get("/api/perfis/Licença e manutenção/resumo").json()["texto"] == "Texto."
+    assert len(chamadas) == 2
