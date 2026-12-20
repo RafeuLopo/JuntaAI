@@ -96,7 +96,7 @@ Gerado a partir da camada gold em `data/powerbi/JuntaAI.pbip`, em quatro página
 | `src/juntaai/powerbi/` | gerador do relatório |
 | `src/juntaai/experimentos/` | seleção do agrupamento |
 | `notebooks/` | diagnóstico, exploração, escolha dos grupos, perfis e validação estatística |
-| `docs/` | documentação técnica e imagens |
+| `docs/` | [plataforma](docs/plataforma.md), [seleção dos perfis](docs/experimentos.md) e imagens |
 | `tests/` | testes |
 | `legacy/` | versão original |
 | `Dados/`, `data/` | CSVs de origem e banco DuckDB com resultados gerados (fora do Git) |

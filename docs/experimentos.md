@@ -4,7 +4,7 @@ Como se chegou aos seis perfis de `gold.perfil_contratacao`.
 
 ## Como as soluções foram avaliadas
 
-Os critérios de cada experimento foram fixados antes da execução. Em comum:
+Cada solução é avaliada pelos critérios abaixo:
 
 - **Estabilidade:** o agrupamento é refeito em subamostras de 80% e com outras sementes, e precisa se repetir.
 - **Equilíbrio:** nenhum grupo com menos de 3% ou mais de 50% dos clientes.
