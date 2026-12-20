@@ -7,6 +7,43 @@ Enterprise Challenge 2025 da FIAP. A versão original está em [`legacy/`](legac
 CSVs → DuckDB (raw → bronze → silver → gold) → perfis (K-Means) → plataforma web + API (FastAPI) e Power BI
 ```
 
+## Pipeline de dados
+
+Tudo roda em um único banco DuckDB (`data/juntaai.duckdb`), com um schema por camada. Cada etapa lê só a anterior e pode
+ser reexecutada.
+
+| Camada | Código | O que faz | Resultado |
+|---|---|---|---|
+| raw | `ingestao/raw.py` | Copia cada CSV de `Dados/` para uma tabela, com o mesmo nome. Converte de Windows-1252 para UTF-8 quando preciso, grava todas as colunas como texto e acrescenta `_arquivo` e `_carregado_em` | 25 tabelas; a telemetria vem em 11 partes |
+| bronze | `ingestao/bronze.py` | Uma view por fonte, sem copiar dados. As partes de uma mesma fonte (`telemetria_1` a `_11`) são reunidas com `UNION ALL BY NAME` | 13 views |
+| silver | `transformacao/silver.py` | Uma tabela limpa e tipada por fonte | 13 tabelas |
+| gold | `transformacao/gold.py` | Monta a tabela por cliente, ajusta o modelo de perfis e grava o resultado | `perfil_contratacao`, `modelo_escala`, `modelo_centros` |
+
+**Silver.** Nomes em `snake_case`; código do cliente sempre em `cliente_id`, em maiúsculas e sem o sufixo de loja `00`;
+texto vazio, `NULL` e `None` viram nulo. As conversões de tipo são estritas: um valor fora do formato interrompe a
+carga.
+Valores suspeitos são mantidos e marcados em colunas próprias (por exemplo `valor_invalido`); linhas idênticas são
+removidas, exceto na telemetria, que não tem identificador nem horário para distinguir repetição de erro. Não há
+agregação nem filtro de clientes. Tabelas: `contratos` (`vigente` marca ATIVO, FATURAR, SUSPENSO e PENDENTE),
+`contratacoes`, `clientes_desde`, `mrr`, `propostas`, `tickets`, `telemetria` e seis `nps_*` (aquisição, implantação,
+onboarding, produto, suporte e relacional).
+
+**Tabela por cliente** (`analise/clientes.py`). Calculada da silver a cada execução, sem ser gravada. O universo são os
+10.378 clientes com contrato vigente e ao menos um contrato não gratuito de valor positivo, fora do segmento `TOTVS`.
+Janelas de tempo terminam na data de corte, 26/03/2025. Contagens são zero quando o cliente não aparece na fonte;
+médias, proporções e recências são nulas quando não há o que medir. Tickets `deleted` são ignorados e cada `ticket_id`
+conta uma vez; as filas `CST - ...` são atendimento administrativo, as demais, de produto.
+
+**Gold.** O modelo (`modelo/perfis.py`) é um K-Means de 6 grupos sobre número de linhas de receita, tempo de casa e
+participação de cada tipo de contrato nos contratos vigentes. As variáveis assimétricas passam por `log1p`, são cortadas
+no percentil 99 e escaladas por mediana e intervalo interquartil. A escala e os centros ficam na gold, e por isso
+clientes novos e contratações simuladas são classificados sem reajustar o modelo. Os nomes dos perfis vêm das médias de
+cada grupo, não da numeração do algoritmo.
+
+**Consumo.** Na subida, a API lê a gold, a tabela por cliente e, da silver, contratos e tickets, e passa a responder a
+partir da memória. O gerador do Power BI grava CSVs em `data/powerbi/csv/` com os mesmos dados e o projeto lê esses
+arquivos. O Groq só é chamado para redigir textos e recebe a ficha do cliente ou do perfil.
+
 ## Perfis de clientes
 
 Seis perfis do que cada cliente tem contratado (número de linhas de receita, tempo de casa e participação de SaaS,
