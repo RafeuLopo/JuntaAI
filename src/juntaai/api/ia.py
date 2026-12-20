@@ -11,26 +11,36 @@ destaques, por regra. A resposta é recusada quando:
 Depois de ``TENTATIVAS`` recusas, ou sem resposta do serviço, ``redigir`` devolve ``None`` e quem chama usa o resumo
 por regra. A verificação não alcança conclusões erradas que não usem esses termos nem números.
 
-Os dados da ficha são enviados à API do Groq. A chave fica na variável de ambiente ``GROQ_API_KEY`` e o modelo em
-``JUNTAAI_MODELO``.
+Os dados da ficha são enviados à API do Groq. A chave fica na variável de ambiente ``GROQ_API_KEY`` e os modelos, em
+ordem de preferência e separados por vírgula, em ``JUNTAAI_MODELO``. Cada modelo tem sua própria cota diária; quando um
+a esgota, ou deixa de existir na conta, o pedido vai para o seguinte, e o modelo esgotado é pulado até o fim da espera
+informada pelo serviço.
 """
 
 import json
 import os
 import re
 import time
+from threading import local
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from juntaai.api.destaques import formatar
 
 CHAVE = os.environ.get("GROQ_API_KEY")
-MODELO = os.environ.get("JUNTAAI_MODELO", "openai/gpt-oss-120b")
+MODELOS = [m.strip() for m in os.environ.get("JUNTAAI_MODELO", "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b")
+          .split(",") if m.strip()]
 ENDERECO = "https://api.groq.com/openai/v1/chat/completions"
 TENTATIVAS = 3
 ESPERA_SEGUNDOS = 60
+# teto de tokens na saída; alguns modelos limitam os tokens de saída por minuto e reservam o máximo pedido
+MAXIMO_DE_TOKENS = 800
 # o serviço limita os pedidos por minuto; esperas de até este tamanho valem a pena antes de desistir
 ESPERA_MAXIMA_DO_LIMITE = 15
+# modelo -> instante (``time.monotonic``) em que o limite do serviço termina
+_esgotados: dict[str, float] = {}
+# modelo que respondeu ao último pedido de cada fio de execução
+_uso = local()
 TERMOS_BARRADOS = ["churn", "cancel", "evasão", "risco de saída", "satisf", "insatisf"]
 TERMOS_INTERPRETATIVOS = ["indic", "demonstr", "sugere", "sugerindo", "revela", "reflet", "mostrando", "engajamento",
                           "fidelidade", "potencial", "ampliando", "consolidad", "r$"]
@@ -138,11 +148,10 @@ def recusa(resposta: dict, ficha: str) -> str | None:
     return problema_no_texto(f"{resposta['manchete']} {resposta['leitura']}", ficha)
 
 
-def groq(mensagens: list[dict]) -> str:
-    """Texto da resposta do modelo. Levanta ``OSError`` sem chave ou se o serviço falhar."""
-    if not CHAVE:
-        raise OSError("GROQ_API_KEY não definida")
-    corpo = {"model": MODELO, "messages": mensagens, "temperature": 0.2, "response_format": {"type": "json_object"}}
+def _chamar(modelo: str, mensagens: list[dict]) -> str:
+    """Resposta de um modelo. Em limite curto de pedidos por minuto, espera e tenta de novo uma vez."""
+    corpo = {"model": modelo, "messages": mensagens, "temperature": 0.2, "max_tokens": MAXIMO_DE_TOKENS,
+             "response_format": {"type": "json_object"}}
     # o User-Agent padrão do urllib é recusado pela proteção contra robôs do serviço
     pedido = Request(ENDERECO, json.dumps(corpo).encode(),
                      {"Content-Type": "application/json", "Authorization": f"Bearer {CHAVE}", "User-Agent": "juntaai"})
@@ -155,6 +164,37 @@ def groq(mensagens: list[dict]) -> str:
             if erro.code != 429 or tentativa or espera > ESPERA_MAXIMA_DO_LIMITE:
                 raise
             time.sleep(espera + 0.5)
+
+
+def groq(mensagens: list[dict]) -> str:
+    """Texto da resposta do primeiro modelo de ``MODELOS`` que atender.
+
+    Levanta ``OSError`` sem chave, se todos os modelos estiverem no limite ou se o serviço falhar. O modelo que
+    respondeu fica em ``modelo_usado()``.
+    """
+    if not CHAVE:
+        raise OSError("GROQ_API_KEY não definida")
+    ultimo_erro = None
+    for modelo in MODELOS:
+        if _esgotados.get(modelo, 0) > time.monotonic():
+            continue
+        try:
+            texto = _chamar(modelo, mensagens)
+        except HTTPError as erro:
+            if erro.code not in (404, 429):
+                raise
+            # 404: o modelo não existe na conta; 429: limite de uso
+            _esgotados[modelo] = time.monotonic() + float(erro.headers.get("retry-after") or 3600)
+            ultimo_erro = erro
+            continue
+        _uso.modelo = modelo
+        return texto
+    raise ultimo_erro or OSError("todos os modelos estão no limite de uso")
+
+
+def modelo_usado() -> str:
+    """Modelo que respondeu ao último pedido feito neste fio de execução."""
+    return getattr(_uso, "modelo", None) or MODELOS[0]
 
 
 def pedir(mensagens: list[dict], validar, gerar=groq) -> dict | None:
@@ -183,7 +223,8 @@ def pedir(mensagens: list[dict], validar, gerar=groq) -> dict | None:
 def redigir(ficha: str, gerar=groq) -> dict | None:
     """``{"manchete", "texto", "origem"}`` aprovado na verificação, ou ``None``."""
     mensagens = [{"role": "system", "content": INSTRUCOES}, {"role": "user", "content": ficha}]
+    _uso.modelo = None
     resposta = pedir(mensagens, lambda r: recusa(r, ficha), gerar)
     if resposta is None:
         return None
-    return {"manchete": resposta["manchete"], "texto": resposta["leitura"], "origem": MODELO}
+    return {"manchete": resposta["manchete"], "texto": resposta["leitura"], "origem": modelo_usado()}

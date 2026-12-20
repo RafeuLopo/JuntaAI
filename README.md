@@ -53,8 +53,10 @@ A camada gold guarda o perfil de cada cliente em `gold.perfil_contratacao` e o m
   nova ou simulada nos seis perfis e simulador de LTV por perfil, com retenção e prazo à escolha. A API que a atende
   é documentada em `/docs`. A leitura de cliente e de perfil é redigida pela API do
   [Groq](https://console.groq.com), com a chave em `GROQ_API_KEY` (os dados da ficha são enviados ao serviço). O
-  código escolhe os destaques e as ações sugeridas; o modelo só escreve a manchete e a leitura. Sem a chave, o resumo
-  é montado por regras.
+  código escolhe os destaques e as ações sugeridas; o modelo só escreve a manchete e a leitura. Os modelos, em ordem de preferência, ficam em
+  `JUNTAAI_MODELO` (separados por vírgula); quando a cota diária de um acaba, o pedido segue para o próximo. Um botão
+  no canto da página abre o assistente, que responde perguntas sobre perfis, clientes, tickets e LTV a partir de
+  consultas à base. Sem a chave, o resumo é montado por regras e o assistente fica indisponível.
 - **Relatório Power BI:** jornada do cliente por perfil, os perfis lado a lado e o LTV simulado.
 
 O LTV é uma simulação: receita recorrente projetada por 36 meses com retenção anual suposta de 70%, 80% ou 90%.

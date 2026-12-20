@@ -1,6 +1,7 @@
 """Testes da verificação dos textos gerados, sem chamar o serviço."""
 
 import json
+from urllib.error import HTTPError
 
 from juntaai.api import destaques, ia
 
@@ -70,4 +71,35 @@ def test_recusa_numero_por_extenso_e_interpretacao():
 
 def test_sem_chave_o_modelo_nao_e_chamado(monkeypatch):
     monkeypatch.setattr(ia, "CHAVE", None)
+    assert ia.redigir(FICHA) is None
+
+
+def erro_de_limite(espera):
+    return HTTPError("https://exemplo", 429, "limite", {"retry-after": str(espera)}, None)
+
+
+def test_groq_passa_ao_proximo_modelo_e_pula_o_esgotado(monkeypatch):
+    chamadas = []
+
+    def chamar(modelo, mensagens):
+        chamadas.append(modelo)
+        if modelo == "a":
+            raise erro_de_limite(3600)
+        return resposta("Tem 5 tickets.")
+
+    monkeypatch.setattr(ia, "CHAVE", "chave")
+    monkeypatch.setattr(ia, "MODELOS", ["a", "b"])
+    monkeypatch.setattr(ia, "_esgotados", {})
+    monkeypatch.setattr(ia, "_chamar", chamar)
+    assert ia.redigir(FICHA)["origem"] == "b"
+    assert ia.redigir(FICHA)["origem"] == "b"
+    assert chamadas == ["a", "b", "b"]
+
+
+def test_groq_levanta_erro_quando_todos_os_modelos_estao_no_limite(monkeypatch):
+    monkeypatch.setattr(ia, "CHAVE", "chave")
+    monkeypatch.setattr(ia, "MODELOS", ["a", "b"])
+    monkeypatch.setattr(ia, "_esgotados", {})
+    monkeypatch.setattr(ia, "_chamar", lambda modelo, mensagens: (_ for _ in ()).throw(erro_de_limite(60)))
+    assert ia.redigir(FICHA) is None
     assert ia.redigir(FICHA) is None
